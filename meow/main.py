@@ -1,102 +1,60 @@
-import click
-from rich.console import Console
-from rich.panel import Panel
-from rich.text import Text
+from fastapi import FastAPI 
+from pydantic import BaseModel 
+from practice import get_response, stream_response
+from fastapi.responses import StreamingResponse
+app=FastAPI() 
 
-console = Console()
+SYSTEM_PROMPT="""You are Meow, an AI coding assistant. 
+You help developers write, debug, and understand code.
+Always use code blocks with language tags.
+Be concise and direct."""
 
-MEOW_ART = """
-    /\\_/\\  
-   ( o.o ) 
-    > ^ <  
-"""
+class ChatRequest(BaseModel): 
+    message:str
+    history:list=[]
 
-@click.group()
-def cli():
-    """🐱 Meow — AI coding agent that learns from failures"""
-    pass
+@app.post("/api/chat") 
 
-@cli.command()
-@click.argument('task')
-@click.option('--provider', default=None, 
-              help='LLM provider (nvidia/openai)')
-def run(task, provider):
-    """Run Meow on a task in current directory"""
-    
-    console.print(Panel(
-        MEOW_ART + f"\nWorking on: [bold cyan]{task}[/bold cyan]",
-        title="🐱 Meow",
-        style="cyan"
-    ))
-    
-    from meow.orchestrator import Orchestrator
-    
-    orchestrator = Orchestrator(
-        workspace=".",
-        provider=provider
+async def chat(request:ChatRequest): 
+    messages = (
+        [{"role": "system", "content": SYSTEM_PROMPT}]
+        + request.history
+        + [{"role": "user", "content": request.message}]
     )
-    
-    result = orchestrator.run(task)
-    
-    console.print(Panel(
-        result,
-        title="✅ Meow is done",
-        style="green"
-    ))
+    result=get_response(messages)
 
-@cli.command()
-def skills():
-    """List all Meow skills"""
-    skills_list = [
-        ("/debug",    "Diagnose and fix bugs systematically"),
-        ("/test",     "Generate comprehensive test suites"),
-        ("/review",   "Code review and security audit"),
-        ("/explain",  "Deep code explanation"),
-        ("/refactor", "Refactoring suggestions"),
-        ("/doc",      "Generate documentation"),
-    ]
-    
-    console.print("\n[bold cyan]🐱 Meow Skills:[/bold cyan]\n")
-    for skill, description in skills_list:
-        console.print(f"  [cyan]{skill:<12}[/cyan] {description}")
-    console.print()
+    return {"response":result,"history": messages + [{"role": "assistant", "content": result}]}
 
-@cli.command()
-def stats():
-    """Show Meow performance stats"""
-    try:
-        from meow.memory.vector_memory import VectorMemory
-        memory = VectorMemory()
-        stats = memory.get_stats()
-        
-        console.print(Panel(
-            f"""
-[cyan]Tasks completed:[/cyan]   {stats.get('total_tasks', 0)}
-[cyan]Success rate:[/cyan]      {stats.get('success_rate', 0):.0%}
-[cyan]Failures learned:[/cyan]  {stats.get('failures_learned', 0)}
-[cyan]Patterns stored:[/cyan]   {stats.get('patterns', 0)}
-            """,
-            title="🐱 Meow Stats",
-            style="cyan"
-        ))
-    except Exception as e:
-        console.print("[yellow]No stats yet — run some tasks first![/yellow]")
+@app.post("/api/stream")
 
-@cli.command()
-@click.option('--provider', required=True,
-              type=click.Choice(['nvidia', 'openai']),
-              help='LLM provider to use')
-def config(provider):
-    """Configure Meow settings"""
-    import os
-    
-    # Update .env file
-    env_path = os.path.join(os.getcwd(), '.env')
-    
-    with open(env_path, 'a') as f:
-        f.write(f"\nPROVIDER={provider}\n")
-    
-    console.print(f"[green]✅ Provider set to {provider}[/green]")
+async def stream(request:ChatRequest):
+    messages = (
+        [{"role": "system", "content": SYSTEM_PROMPT}]
+        + request.history
+        + [{"role": "user", "content": request.message}]
+    )
+    return StreamingResponse(stream_response(messages),media_type="text/plain")
 
-if __name__ == '__main__':
-    cli()
+class CompleteRequest(BaseModel):
+    prefix:str
+    suffix:str
+    language:str
+
+@app.post("/api/complete")
+async def complete(request:CompleteRequest):
+    prompt = f"""You are a code completion engine. 
+    Look at the code before and after [FILL] and generate ONLY what belongs at [FILL].
+    Return raw code only. No explanation. No markdown. No backticks. No commentary.
+    Language: {request.language}
+    Code:
+    {request.prefix}[FILL]{request.suffix}
+    Complete [FILL] with raw code only:"""
+    message=[]
+    message.append({"role":"user","content":prompt})
+    result=get_response(message)
+    return {"completion": result}
+
+
+if __name__=="__main__":
+    import uvicorn
+    uvicorn.run(app,host="0.0.0.0",port=8000)

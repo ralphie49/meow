@@ -1,0 +1,77 @@
+{
+  "name": "meow",
+  "displayName": "meow",
+  "description": "AI coding assistant",
+  "version": "0.0.11",
+  "engines": {
+    "vscode": "^1.136.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.js",
+  "contributes": {
+    "keybindings":[
+      {
+        "command":"meow.complete",
+        "key":"ctrl+shift+alt+m",
+        "when":"editorTextFocus"
+      }
+    ],
+    "commands": [
+      {
+        "command": "meow.explain",
+        "title": "Meow: Explain this code"
+      },
+      {
+        "command": "meow.debug",
+        "title": "Meow: Debug this"
+      },
+      {
+        "command": "meow.review",
+        "title": "Meow: Review this code"
+      },
+      {
+        "command":"meow.complete",
+        "title":"Meow: Complete this code"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+            "command": "meow.explain",
+            "when": "editorHasSelection",
+            "group": "meow"
+        },
+        {
+            "command": "meow.debug",
+            "when": "editorHasSelection",
+            "group": "meow"
+        },
+        {
+            "command": "meow.review",
+            "when": "editorHasSelection",
+            "group": "meow"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "pretest": "npm run lint",
+    "test": "vscode-test"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.136.0",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "24.x",
+    "eslint": "^10.5.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.0.0"
+  },
+  "overrides": {
+    "diff": "^8.0.4",
+    "serialize-javascript": "^7.0.6"
+  }
+}
