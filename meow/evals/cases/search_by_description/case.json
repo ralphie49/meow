@@ -1,0 +1,5 @@
+{
+  "id": "search_by_description",
+  "description": "Find a function from what it does (not its name) among look-alike files, then edit only that file",
+  "task": "Somewhere in this project there is a function that gives a 10% discount when a customer orders 50 or more units of one item. Find it and add a short docstring to it. Do not change any other file."
+}
