@@ -2,6 +2,7 @@ import difflib
 import hashlib
 import os
 import subprocess
+import code_search
 import sandbox
 from command_tools import command_rejection_reason, split_command
 from guardrails import check_path, check_content, check_read_size, truncate_output
@@ -223,15 +224,14 @@ class FileTools:
             output += "\nDocker could not start the container. Make sure Docker Desktop is running."
         return output
 
-    def search_codebase(self,query,path="."):
-        matches=[]
+    def search_codebase(self, query, path="."):
+        documents = []
         for rel in self._all_files(path):
             try:
                 full = self._resolve_safe(rel)
                 if check_read_size(full.stat().st_size):
                     continue
-                if query in full.read_text(encoding="utf-8"):
-                    matches.append(rel)
+                documents.append((rel, full.read_text(encoding="utf-8")))
             except (ValueError, OSError, UnicodeDecodeError):
                 continue
-        return "\n".join(matches) if matches else "No match found"
+        return truncate_output(code_search.rank(documents, query))

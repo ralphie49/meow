@@ -1,6 +1,6 @@
 import ast
 
-FILE = "shop/quantity_pricing.py"
+FILE = "shop/rules.py"
 NAME = "price_for_quantity"
 
 

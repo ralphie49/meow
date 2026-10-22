@@ -16,3 +16,5 @@ meow_audit.jsonl
 mcp_servers.json
 mcp_probe_sandbox.json
 stuff.md
+
+meow/evals/results/runs/

@@ -307,7 +307,7 @@ def test_search_codebase_does_not_reveal_env_files(tools, ws):
 def test_search_codebase_returns_relative_paths(tools, ws):
     (ws / "sub").mkdir()
     (ws / "sub" / "a.py").write_text("needle")
-    assert tools.search_codebase("needle") == "sub/a.py"
+    assert tools.search_codebase("needle").splitlines()[0] == "sub/a.py"
 
 
 def test_search_codebase_skips_unreadable_and_oversized_files(tools, ws, monkeypatch):
@@ -315,7 +315,9 @@ def test_search_codebase_skips_unreadable_and_oversized_files(tools, ws, monkeyp
     (ws / "bin.dat").write_bytes(b"\xff\xfe\x00needle")
     (ws / "ok.py").write_text("needle")
     monkeypatch.setattr("guardrails.MAX_READ_BYTES", 20)
-    assert tools.search_codebase("needle") == "ok.py"
+    result = tools.search_codebase("needle")
+    assert result.splitlines()[0] == "ok.py"
+    assert "big.txt" not in result and "bin.dat" not in result
 
 
 # ---- delete_file ----

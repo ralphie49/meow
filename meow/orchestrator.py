@@ -94,11 +94,11 @@ tools = [
         "type": "function",
         "function": {
             "name": "search_codebase",
-            "description": "Search the contents of every file in the workspace for a text string. Returns the paths of files that contain it.",
+            "description": "Search the files of the workspace. Pass a few keywords that describe what you are looking for (for example 'discount quantity 50'); names like BULK_THRESHOLD are split into words (bulk, threshold). Returns the best matching files, most relevant first, each with its matching lines and line numbers, so you can often tell from the result which file to open. A file that contains your exact text ranks first. Matching is by words, so use words the code is likely to contain.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "The text to search for inside file contents"}
+                    "query": {"type": "string", "description": "Keywords or an exact piece of text to look for in file contents"}
                 },
                 "required": ["query"]
             }
