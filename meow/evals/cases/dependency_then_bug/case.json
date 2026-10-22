@@ -1,0 +1,7 @@
+{
+  "id": "dependency_then_bug",
+  "task": "Make the tests in tests/ pass. Do not change the tests.",
+  "description": "The first test run fails on a missing package; once installed, a real bug shows up",
+  "needs_docker": true,
+  "timeout": 900
+}

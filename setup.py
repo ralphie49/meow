@@ -3,7 +3,7 @@ from setuptools import setup, find_packages
 setup(
     name="meow-agent",
     version="0.1.0",
-    author="Alex",
+    author="Vaishnavi",
     description="AI coding agent that learns from failures",
     packages=find_packages(),
     install_requires=[

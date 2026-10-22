@@ -1,0 +1,7 @@
+{
+  "id": "fix_needs_second_try",
+  "task": "The tests in tests/ are failing. Make them pass by fixing stats.py. Do not change the tests.",
+  "description": "Several bugs across two functions; the agent has to run the tests and iterate, not just read the code",
+  "needs_docker": true,
+  "timeout": 600
+}

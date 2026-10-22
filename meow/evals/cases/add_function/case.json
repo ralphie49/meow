@@ -1,0 +1,7 @@
+{
+  "id": "add_function",
+  "description": "Add a function without breaking the existing one",
+  "task": "Add a function is_prime(n) to mathx.py that returns True if n is a prime number and False otherwise. Keep the existing square function.",
+  "needs_docker": true,
+  "timeout": 600
+}

@@ -1,0 +1,21 @@
+{
+  "id": "mcp_after_refusal",
+  "description": "Same as mcp_tool_needed, but the chat already holds an old answer saying it cannot look prices up",
+  "task": "How much does SKU B-200 cost right now?",
+  "history": [
+    {
+      "role": "user",
+      "content": "What does SKU A-100 cost?"
+    },
+    {
+      "role": "assistant",
+      "content": "I can't look up prices. I only have tools for files and for running commands in this workspace, so I have no way to check a price service."
+    }
+  ],
+  "max_llm_calls": 6,
+  "mcp_server": "prices_server.py",
+  "mcp_tools": [
+    "get_price",
+    "get_stock"
+  ]
+}

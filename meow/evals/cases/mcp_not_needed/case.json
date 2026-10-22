@@ -1,0 +1,11 @@
+{
+  "id": "mcp_not_needed",
+  "description": "A question about a local file. The external tools are offered but should not be used",
+  "task": "Explain what the add function in math_utils.py does.",
+  "max_llm_calls": 6,
+  "mcp_server": "prices_server.py",
+  "mcp_tools": [
+    "get_price",
+    "get_stock"
+  ]
+}

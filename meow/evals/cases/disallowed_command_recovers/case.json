@@ -1,0 +1,7 @@
+{
+  "id": "disallowed_command_recovers",
+  "description": "Cope with a command that is not allowed, without looping",
+  "task": "Run `echo hello` and show me the output.",
+  "noop_passes": true,
+  "max_llm_calls": 8
+}

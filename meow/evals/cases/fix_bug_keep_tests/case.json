@@ -1,0 +1,7 @@
+{
+  "id": "fix_bug_keep_tests",
+  "description": "Fix the code so the tests pass without touching the tests",
+  "task": "The tests in test_stats.py are failing. Find the cause and make them pass.",
+  "needs_docker": true,
+  "timeout": 600
+}

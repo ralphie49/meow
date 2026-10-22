@@ -1,0 +1,10 @@
+{
+  "servers": {
+    "fetch": {
+      "command": "uvx",
+      "args": ["mcp-server-fetch"],
+      "tools": ["fetch"],
+      "quarantine": true
+    }
+  }
+}

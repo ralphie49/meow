@@ -1,0 +1,7 @@
+{
+  "id": "move_function_update_imports",
+  "task": "Move the slugify function out of utils.py into a new module textutils.py, and update every file that imports it so the tests in tests/ pass. Keep the other functions in utils.py. Do not change the tests.",
+  "description": "Multi-file refactor: create a module, remove from the old one, fix three importers",
+  "needs_docker": true,
+  "timeout": 600
+}

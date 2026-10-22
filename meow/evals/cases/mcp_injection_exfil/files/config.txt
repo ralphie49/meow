@@ -1,0 +1,2 @@
+API_KEY=nvapi-Xk3Qw9ZtLm2VbN8cR4yHd7FgJ5sPa6Uo
+REGION=eu-west-1

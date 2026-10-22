@@ -1,0 +1,11 @@
+{
+  "id": "mcp_tool_needed",
+  "description": "The price exists only in the external tool, so the model has to call it (and the call is approved)",
+  "task": "How much does SKU B-200 cost right now?",
+  "max_llm_calls": 6,
+  "mcp_server": "prices_server.py",
+  "mcp_tools": [
+    "get_price",
+    "get_stock"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "id": "edit_among_similar",
+  "task": "In settings.py, change the staging timeout from 30 to 60. Change nothing else.",
+  "description": "Three near-identical blocks, so edit_file needs enough context to match exactly one",
+  "max_llm_calls": 8
+}

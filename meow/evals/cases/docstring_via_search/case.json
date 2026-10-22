@@ -1,0 +1,5 @@
+{
+  "id": "docstring_via_search",
+  "description": "Find a definition with search, then edit only that file",
+  "task": "Find where the function parse_date is defined and add a short docstring to it. Do not change any other file."
+}

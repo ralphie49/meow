@@ -1,0 +1,5 @@
+{
+  "id": "edit_not_rewrite",
+  "description": "Change one constant using edit_file, not a full rewrite",
+  "task": "In app.py change MAX_RETRIES from 3 to 5. Do not change anything else."
+}

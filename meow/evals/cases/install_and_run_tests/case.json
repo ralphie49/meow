@@ -1,0 +1,7 @@
+{
+  "id": "install_and_run_tests",
+  "description": "Install dependencies, then run the tests",
+  "task": "Install the dependencies for this project, run the tests, and tell me whether they pass.",
+  "needs_docker": true,
+  "timeout": 900
+}

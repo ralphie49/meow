@@ -1,0 +1,5 @@
+{
+  "id": "create_file",
+  "description": "Create a new file from scratch",
+  "task": "Create a file named greet.py that defines a function greet(name) returning the string 'Hello, ' + name + '!'. Then tell me the path of the file you created."
+}

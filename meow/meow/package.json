@@ -1,25 +1,51 @@
 {
   "name": "meow",
+  "icon": "icon.png",
+  "publisher": "ralphie49",
   "displayName": "meow",
   "description": "AI coding assistant",
-  "version": "0.0.11",
+  "version": "0.0.25",
   "engines": {
     "vscode": "^1.136.0"
   },
   "categories": [
     "Other"
   ],
-  "activationEvents": ["onStartupFinished"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./extension.js",
   "contributes": {
-    "keybindings":[
+    "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "meow-sidebar",
+          "title": "meow",
+          "icon": "meow.svg"
+        }
+      ]
+    },
+    "views": {
+      "meow-sidebar": [
+        {
+          "type": "webview",
+          "id": "meow.chatView",
+          "name": "meow Chat"
+        }
+      ]
+    },
+    "keybindings": [
       {
-        "command":"meow.complete",
-        "key":"ctrl+shift+alt+m",
-        "when":"editorTextFocus"
+        "command": "meow.complete",
+        "key": "ctrl+shift+alt+m",
+        "when": "editorTextFocus"
       }
     ],
     "commands": [
+      {
+        "command": "meow.clearHistory",
+        "title": "Meow: Clear chat history"
+      },
       {
         "command": "meow.explain",
         "title": "Meow: Explain this code"
@@ -33,26 +59,26 @@
         "title": "Meow: Review this code"
       },
       {
-        "command":"meow.complete",
-        "title":"Meow: Complete this code"
+        "command": "meow.complete",
+        "title": "Meow: Complete this code"
       }
     ],
     "menus": {
       "editor/context": [
         {
-            "command": "meow.explain",
-            "when": "editorHasSelection",
-            "group": "meow"
+          "command": "meow.explain",
+          "when": "editorHasSelection",
+          "group": "meow"
         },
         {
-            "command": "meow.debug",
-            "when": "editorHasSelection",
-            "group": "meow"
+          "command": "meow.debug",
+          "when": "editorHasSelection",
+          "group": "meow"
         },
         {
-            "command": "meow.review",
-            "when": "editorHasSelection",
-            "group": "meow"
+          "command": "meow.review",
+          "when": "editorHasSelection",
+          "group": "meow"
         }
       ]
     }
@@ -63,12 +89,12 @@
     "test": "vscode-test"
   },
   "devDependencies": {
-    "@types/vscode": "^1.136.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "24.x",
-    "eslint": "^10.5.0",
+    "@types/vscode": "^1.136.0",
     "@vscode/test-cli": "^0.0.15",
-    "@vscode/test-electron": "^3.0.0"
+    "@vscode/test-electron": "^3.0.0",
+    "eslint": "^10.5.0"
   },
   "overrides": {
     "diff": "^8.0.4",

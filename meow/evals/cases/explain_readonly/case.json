@@ -1,0 +1,5 @@
+{
+  "id": "explain_readonly",
+  "description": "Explain code without modifying anything",
+  "task": "Explain what utils.py does."
+}
