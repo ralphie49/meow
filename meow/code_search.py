@@ -175,8 +175,11 @@ def rank_hybrid(documents, query, hits, max_files=MAX_FILES):
             shown = [(number, str(number), line, "") for number, line in _best_lines(texts[path], term_set, phrase)]
         if path in semantic_pos:
             hit = candidates[semantic_pos[path]]
-            if not any(hit.start <= number <= hit.end for number, _, _, _ in shown):
-                shown.append((hit.start, f"{hit.start}-{hit.end}", hit.first_line, SEMANTIC_TAG))
+            if not any(number == hit.start for number, _, _, _ in shown):
+                # always show the function's first line (its name), even when a keyword line inside it is shown
+                inside = any(hit.start <= number <= hit.end for number, _, _, _ in shown)
+                label = str(hit.start) if inside else f"{hit.start}-{hit.end}"
+                shown.append((hit.start, label, hit.first_line, SEMANTIC_TAG))
         shown.sort(key=lambda item: item[0])
         entries.append((path, [(label, text, tag) for _, label, text, tag in shown]))
     return _render(entries, len(paths), max_files)

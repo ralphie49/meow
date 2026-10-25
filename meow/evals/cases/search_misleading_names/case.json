@@ -1,0 +1,5 @@
+{
+  "id": "search_misleading_names",
+  "description": "Find a function whose neutral name and code share nothing with the task, among files whose names and comments are full of the task's words but do something else",
+  "task": "Somewhere in this project there is a function that returns the three highest scores from a list of scores, largest first. Find it and add a short docstring to it. Do not change any other file."
+}
