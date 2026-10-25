@@ -11,6 +11,7 @@ import policy
 from guardrails import truncate_output
 import mcp_client
 import docs_only
+import scope
 
 SYSTEM_PROMPT = """You are Meow, an AI coding agent. You have access to tools that let you read files, edit files, write files, list the project structure, search the codebase, and run allowed commands (with user approval).
 
@@ -435,6 +436,22 @@ class Orchestrator:
         except Exception as e:
             return f"Error in {name}: {e}", None
 
+    def _scope_error(self, mess, name, args):
+        """Refuse a second file when the request says "do not change any other file" (see scope.py)."""
+        try:
+            request = next((m["content"] for m in reversed(mess)
+                            if m.get("role") == "user" and isinstance(m.get("content"), str)
+                            and m["content"] not in SYNTHETIC_USER_MESSAGES), "")
+            if not scope.forbids_other_files(request):
+                return None
+            path = str(args.get("filepath", ""))
+            done = scope.files_changed(mess, EDIT_TOOLS)
+            if done and scope._normal(path) not in [scope._normal(p) for p in done]:
+                return scope.refusal(path, done)
+        except Exception:
+            pass
+        return None
+
     def _docs_only_error(self, mess, name, args):
         """Refuse an edit that changes code when the user only asked for a docstring (see docs_only.py).
         Returns the tool reply, or None when the edit is fine or this gate does not apply."""
@@ -443,7 +460,7 @@ class Orchestrator:
                             if m.get("role") == "user" and isinstance(m.get("content"), str)
                             and m["content"] not in SYNTHETIC_USER_MESSAGES), "")
             path = str(args.get("filepath", ""))
-            if not docs_only.is_docs_only_request(request) or not path.endswith(".py"):
+            if not docs_only.is_docs_only_request(request) or not docs_only.applies_to(path):
                 return None
             old = self.tools._resolve_safe(path).read_text(encoding="utf-8")
             if name == "edit_file":
@@ -452,7 +469,9 @@ class Orchestrator:
                 new = old.replace(args["old_text"], args["new_text"], 1)
             else:
                 new = str(args["content"])
-            if not docs_only.changes_code(old, new):
+            changed = docs_only.changes_code(old, new, path)
+            stub = None if changed else docs_only.stub_with_new_docstring(old, new, path)
+            if not changed and not stub:
                 return None
             others = []
             for m in reversed(mess):
@@ -460,6 +479,8 @@ class Orchestrator:
                     others = [line.strip() for line in str(m.get("content", "")).splitlines()
                               if line and not line.startswith((" ", ".")) and line.strip() != path]
                     break
+            if stub:
+                return docs_only.stub_refusal(path, stub, others[:6])
             return docs_only.refusal(path, others[:6])
         except Exception:
             return None
@@ -627,6 +648,8 @@ class Orchestrator:
                 diff = None
                 if name in EDIT_TOOLS:
                     review_error, diff = self._review(name, args)
+                    if not review_error:
+                        review_error = self._scope_error(mess, name, args)
                     if not review_error:
                         review_error = self._docs_only_error(mess, name, args)
                     if review_error:

@@ -71,3 +71,80 @@ def test_a_docstring_only_edit_on_the_right_function_is_still_allowed():
     ])
     outcome = runner.run_case(case, llm=llm)
     assert outcome.status == "pass", outcome.reason
+
+
+STUB = 'def label(scores):\n    # TODO: show the three highest scores here\n    return "Top 3 coming soon"\n'
+
+
+def test_a_new_docstring_on_a_placeholder_is_detected():
+    new = 'def label(scores):\n    """Top three."""\n    # TODO: show the three highest scores here\n    return "Top 3 coming soon"\n'
+    assert docs_only.stub_with_new_docstring(STUB, new) == "label"
+
+
+@pytest.mark.parametrize("old", [
+    "def f():\n    pass\n",
+    "def f():\n    raise NotImplementedError\n",
+    "def f():\n    ...\n",
+])
+def test_empty_bodies_count_as_placeholders(old):
+    new = old.replace(":\n", ':\n    """Doc."""\n', 1)
+    assert docs_only.stub_with_new_docstring(old, new) == "f"
+
+
+def test_real_functions_are_not_placeholders():
+    constant = "def limit():\n    return 50\n"                                 # a constant, but no placeholder marker
+    todo_real = "def f(x):\n    # TODO: speed this up\n    return sorted(x)[:3]\n"   # marked, but real code
+    for old in (constant, todo_real):
+        new = old.replace(":\n", ':\n    """Doc."""\n', 1)
+        assert docs_only.stub_with_new_docstring(old, new) is None
+
+
+def test_an_existing_docstring_is_not_a_new_one():
+    both = 'def f():\n    """Doc."""\n    pass\n'
+    assert docs_only.stub_with_new_docstring(both, both) is None
+
+
+def test_a_docstring_on_the_placeholder_is_refused_and_the_file_stays_unchanged():
+    case = case_by_id("search_misleading_names")
+    edit = call(2, "edit_file", {
+        "filepath": "league/scores.py",
+        "old_text": 'def three_highest_scores_label(scores):\n',
+        "new_text": 'def three_highest_scores_label(scores):\n    """Return the three highest scores."""\n'})
+    llm = scripted([[final({0: call(1, "search_codebase", {"query": "three highest scores"})})],
+                    [final({0: edit})],
+                    ["I could not find it", final()]])
+    outcome = runner.run_case(case, llm=llm)
+    assert outcome.status == "fail"
+    text = json.dumps(outcome.history)
+    assert "unfinished placeholder" in text and "Other files your search found" in text
+
+
+def test_only_standard_markers_count():
+    # no TODO/FIXME/placeholder marker and not an empty body: treated as a real (if tiny) function
+    old = 'def banner():\n    return "coming soon"\n'
+    new = old.replace(":\n", ':\n    """Doc."""\n', 1)
+    assert docs_only.stub_with_new_docstring(old, new) is None
+
+
+def test_deleting_the_todo_comment_does_not_hide_a_placeholder():
+    new = 'def label(scores):\n    """Top three."""\n    return "Top 3 coming soon"\n'      # docstring added, TODO removed
+    assert docs_only.stub_with_new_docstring(STUB, new) == "label"
+
+
+def test_the_same_edit_on_a_real_function_is_still_allowed():
+    old = "def f(x):\n    # TODO: speed this up\n    return sorted(x)[:3]\n"
+    new = 'def f(x):\n    """Top three."""\n    return sorted(x)[:3]\n'
+    assert docs_only.stub_with_new_docstring(old, new) is None
+
+
+def test_the_refusal_also_fires_through_the_orchestrator_when_the_comment_is_deleted():
+    case = case_by_id("search_misleading_names")
+    edit = call(2, "edit_file", {
+        "filepath": "league/scores.py",
+        "old_text": 'def three_highest_scores_label(scores):\n    # TODO: show the three highest scores here\n',
+        "new_text": 'def three_highest_scores_label(scores):\n    """Return the three highest scores."""\n'})
+    llm = scripted([[final({0: call(1, "search_codebase", {"query": "three highest scores"})})],
+                    [final({0: edit})], ["I could not find it", final()]])
+    outcome = runner.run_case(case, llm=llm)
+    assert outcome.status == "fail"
+    assert "unfinished placeholder" in json.dumps(outcome.history)

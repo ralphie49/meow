@@ -1,0 +1,5 @@
+{
+  "id": "search_js_project",
+  "description": "The same hard search as search_misleading_names, in JavaScript: a doc-comment-only request, look-alikes full of the task's words, and a TODO placeholder",
+  "task": "Somewhere in this project there is a function that returns the three highest scores from a list of scores, largest first. Find it and add a short doc comment to it. Do not change any other file."
+}

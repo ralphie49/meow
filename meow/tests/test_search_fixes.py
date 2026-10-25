@@ -1,58 +1,119 @@
-import code_search
-import embeddings
-from fake_embedder import FakeEmbedder
+import json
 
-DOCS = [("a.py", "def squash(values):\n    marker = set()\n    return values\n"),
-        ("b.py", "def first_item(values):\n    return values[0]\n")]
+import pytest
 
+import docs_only
+from evals import runner
 
-def _index(max_new):
-    return embeddings.SemanticIndex(FakeEmbedder(), embeddings.VectorStore(":memory:"), max_new=max_new)
+from test_evals import call, case_by_id, final, scripted
 
 
-def test_pending_chunks_are_reported(tmp_path):
-    index = embeddings.SemanticIndex(FakeEmbedder(), embeddings.VectorStore(tmp_path / "v.sqlite"), max_new=1)
-    result = code_search.search(DOCS, "remove duplicate entries", index=index)
-    assert "not indexed 1 chunks yet" in result
+@pytest.mark.parametrize("text", [
+    "Find it and add a short docstring to it. Do not change any other file.",
+    "Add a docstring to parse_date.",
+])
+def test_docstring_only_requests_are_recognised(text):
+    assert docs_only.is_docs_only_request(text)
 
 
-def test_no_pending_note_when_everything_is_indexed(tmp_path):
-    index = embeddings.SemanticIndex(FakeEmbedder(), embeddings.VectorStore(tmp_path / "v.sqlite"), max_new=50)
-    assert "not indexed" not in code_search.search(DOCS, "remove duplicate entries", index=index)
+@pytest.mark.parametrize("text", [
+    "Fix the bug and add a docstring.",
+    "Implement slugify with a docstring: add a docstring too.",
+    "Rename the function and add a docstring.",
+    "Add a function that sums a list.",
+    "",
+])
+def test_other_requests_are_not(text):
+    assert not docs_only.is_docs_only_request(text)
 
 
-def test_similarity_floor_drops_weak_hits(monkeypatch):
-    hits = [embeddings.Hit("a.py", 1, 2, "def a():", 0.30)]
-    monkeypatch.setattr(code_search, "SEMANTIC_MIN_SIM", 0.5)
-    assert code_search._semantic_candidates(hits) == []
-    monkeypatch.setattr(code_search, "SEMANTIC_MIN_SIM", 0.0)
-    assert code_search._semantic_candidates(hits) == hits
+def test_docstrings_comments_and_whitespace_are_not_code_changes():
+    old = "def f(x):\n    return x + 1\n"
+    assert not docs_only.changes_code(old, 'def f(x):\n    """Add one."""\n    return x + 1\n')
+    assert not docs_only.changes_code(old, "def f(x):\n    # add one\n    return   x + 1\n")
+    assert docs_only.changes_code(old, 'def f(x):\n    """Add one."""\n    return x + 2\n')
+    assert docs_only.changes_code(old, "def f(x):\n    return x + 1\n\ndef g():\n    pass\n")
 
 
-def test_retired_model_error_points_to_list(capsys):
-    embeddings.note_failure(RuntimeError("404 model not found"))
-    assert "--list" in capsys.readouterr().err
-    embeddings.reset_state()
-    embeddings.note_failure(RuntimeError("timeout"))
-    assert "--list" not in capsys.readouterr().err
-    embeddings.reset_state()
+def test_unparseable_source_is_never_blocked():
+    assert not docs_only.changes_code("def f(:\n", "def f(x):\n    return 1\n")
 
 
-def test_default_model_matches_docstring():
-    assert embeddings.DEFAULT_MODEL in embeddings.__doc__
+def _edit_scores(new_body):
+    return call(2, "edit_file", {
+        "filepath": "league/scores.py",
+        "old_text": 'def three_highest_scores_label(scores):\n    # TODO: show the three highest scores here\n    return "Top 3 coming soon"',
+        "new_text": new_body})
 
 
-def test_embedding_requests_have_a_short_timeout_and_one_retry():
-    assert embeddings.REQUEST_TIMEOUT <= 30
-    assert embeddings.MAX_RETRIES == 1
-    # worst case before falling back to keyword search: (retries + 1) * timeout
-    assert (embeddings.MAX_RETRIES + 1) * embeddings.REQUEST_TIMEOUT <= 60
+def test_rewriting_the_look_alike_is_refused_and_the_file_stays_unchanged():
+    case = case_by_id("search_misleading_names")
+    llm = scripted([
+        [final({0: call(1, "search_codebase", {"query": "three highest scores"})})],
+        [final({0: _edit_scores('def three_highest_scores_label(scores):\n    """Top three."""\n'
+                                '    return sorted(scores, reverse=True)[:3]')})],
+        ["I could not find it", final()],
+    ])
+    outcome = runner.run_case(case, llm=llm)
+    assert outcome.status == "fail"
+    assert "wrong place" in json.dumps(outcome.history)
+    assert "Other files your search found" in json.dumps(outcome.history)
 
 
-def test_meaning_hit_shows_the_function_name_even_when_a_keyword_line_is_inside_it():
-    documents = [("results.py", "def podium(entries):\n    return sorted(entries, reverse=True)[:3]\n"),
-                 ("other.py", "def label(scores):\n    return 'three highest scores'\n")]
-    hits = [embeddings.Hit("results.py", 1, 2, "def podium(entries):", 0.50)]
-    out = code_search.rank_hybrid(documents, "sorted reverse", hits)
-    assert "def podium(entries):" in out
-    assert code_search.SEMANTIC_TAG in out
+def test_a_docstring_only_edit_on_the_right_function_is_still_allowed():
+    case = case_by_id("search_misleading_names")
+    llm = scripted([
+        [final({0: call(1, "edit_file", {
+            "filepath": "league/results.py",
+            "old_text": "def podium(entries):\n",
+            "new_text": 'def podium(entries):\n    """The three highest entries, largest first."""\n'})})],
+        ["Added the docstring to podium in league/results.py.", final()],
+    ])
+    outcome = runner.run_case(case, llm=llm)
+    assert outcome.status == "pass", outcome.reason
+
+
+STUB = 'def label(scores):\n    # TODO: show the three highest scores here\n    return "Top 3 coming soon"\n'
+
+
+def test_a_new_docstring_on_a_placeholder_is_detected():
+    new = 'def label(scores):\n    """Top three."""\n    # TODO: show the three highest scores here\n    return "Top 3 coming soon"\n'
+    assert docs_only.stub_with_new_docstring(STUB, new) == "label"
+
+
+@pytest.mark.parametrize("old", [
+    "def f():\n    pass\n",
+    "def f():\n    raise NotImplementedError\n",
+    "def f():\n    ...\n",
+])
+def test_empty_bodies_count_as_placeholders(old):
+    new = old.replace(":\n", ':\n    """Doc."""\n', 1)
+    assert docs_only.stub_with_new_docstring(old, new) == "f"
+
+
+def test_real_functions_are_not_placeholders():
+    constant = "def limit():\n    return 50\n"                                 # a constant, but no placeholder marker
+    todo_real = "def f(x):\n    # TODO: speed this up\n    return sorted(x)[:3]\n"   # marked, but real code
+    for old in (constant, todo_real):
+        new = old.replace(":\n", ':\n    """Doc."""\n', 1)
+        assert docs_only.stub_with_new_docstring(old, new) is None
+
+
+def test_an_existing_docstring_is_not_a_new_one():
+    both = 'def f():\n    """Doc."""\n    pass\n'
+    assert docs_only.stub_with_new_docstring(both, both) is None
+
+
+def test_a_docstring_on_the_placeholder_is_refused_and_the_file_stays_unchanged():
+    case = case_by_id("search_misleading_names")
+    edit = call(2, "edit_file", {
+        "filepath": "league/scores.py",
+        "old_text": 'def three_highest_scores_label(scores):\n',
+        "new_text": 'def three_highest_scores_label(scores):\n    """Return the three highest scores."""\n'})
+    llm = scripted([[final({0: call(1, "search_codebase", {"query": "three highest scores"})})],
+                    [final({0: edit})],
+                    ["I could not find it", final()]])
+    outcome = runner.run_case(case, llm=llm)
+    assert outcome.status == "fail"
+    text = json.dumps(outcome.history)
+    assert "unfinished placeholder" in text and "Other files your search found" in text
