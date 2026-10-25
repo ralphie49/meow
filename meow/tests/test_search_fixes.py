@@ -40,3 +40,10 @@ def test_retired_model_error_points_to_list(capsys):
 
 def test_default_model_matches_docstring():
     assert embeddings.DEFAULT_MODEL in embeddings.__doc__
+
+
+def test_embedding_requests_have_a_short_timeout_and_one_retry():
+    assert embeddings.REQUEST_TIMEOUT <= 30
+    assert embeddings.MAX_RETRIES == 1
+    # worst case before falling back to keyword search: (retries + 1) * timeout
+    assert (embeddings.MAX_RETRIES + 1) * embeddings.REQUEST_TIMEOUT <= 60
