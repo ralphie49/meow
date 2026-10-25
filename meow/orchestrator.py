@@ -10,6 +10,7 @@ import audit
 import policy
 from guardrails import truncate_output
 import mcp_client
+import docs_only
 
 SYSTEM_PROMPT = """You are Meow, an AI coding agent. You have access to tools that let you read files, edit files, write files, list the project structure, search the codebase, and run allowed commands (with user approval).
 
@@ -30,6 +31,7 @@ RULES:
 14. To remove a file, call delete_file (the user must approve it). Never write or run scripts to delete, move, or rewrite files. Do not leave helper or temporary files behind.
 15. If a file the user names does not exist, call list_directory exactly once. Its output is the complete list of files in the workspace, so do not call it again and do not try ls, python, or any other way to look for files. If the file is not in the listing, STOP: reply that the file does not exist and ask the user what to do. Do not create it and do not write or run any script.
 16. Edits to existing files (edit_file, or write_file over a file that exists) are shown to the user as a diff and need approval, like commands. Creating a new file does not. If the user denies an edit, do not make the same change another way (another file, a script, a rewrite). Report what you found and ask what to do.
+17. When the task describes a function by what it does and search_codebase returns several candidates, the first result is not always the right one. Open the most promising two or three (results tagged [similar in meaning] count too) and pick the one whose existing code already does what the task describes. If you would have to change a candidate's logic to make it fit the description, it is the wrong function: look at the next one. When the task only asks for a docstring or a comment, never change any code.
 """
 
 tools = [
@@ -94,7 +96,7 @@ tools = [
         "type": "function",
         "function": {
             "name": "search_codebase",
-            "description": "Search the files of the workspace. Pass a few keywords that describe what you are looking for (for example 'discount quantity 50'); names like BULK_THRESHOLD are split into words (bulk, threshold). Returns the best matching files, most relevant first, each with its matching lines and line numbers, so you can often tell from the result which file to open. A file that contains your exact text ranks first. Matching is by words, so use words the code is likely to contain. You can also describe what the code does in plain words: when meaning search is on, results tagged [similar in meaning] are code that means what you described even if it shares none of your words.",
+            "description": "Search the files of the workspace. Pass a few keywords that describe what you are looking for (for example 'discount quantity 50'); names like BULK_THRESHOLD are split into words (bulk, threshold). Returns the best matching files, most relevant first, each with its matching lines and line numbers, so you can often tell from the result which file to open. A file that contains your exact text ranks first. Matching is by words, so use words the code is likely to contain. The first result is not always the right one, so check the candidates before you edit. You can also describe what the code does in plain words, as a full sentence: when meaning search is on, results tagged [similar in meaning] are code that means what you described even if it shares none of your words.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -433,6 +435,35 @@ class Orchestrator:
         except Exception as e:
             return f"Error in {name}: {e}", None
 
+    def _docs_only_error(self, mess, name, args):
+        """Refuse an edit that changes code when the user only asked for a docstring (see docs_only.py).
+        Returns the tool reply, or None when the edit is fine or this gate does not apply."""
+        try:
+            request = next((m["content"] for m in reversed(mess)
+                            if m.get("role") == "user" and isinstance(m.get("content"), str)
+                            and m["content"] not in SYNTHETIC_USER_MESSAGES), "")
+            path = str(args.get("filepath", ""))
+            if not docs_only.is_docs_only_request(request) or not path.endswith(".py"):
+                return None
+            old = self.tools._resolve_safe(path).read_text(encoding="utf-8")
+            if name == "edit_file":
+                if old.count(args["old_text"]) != 1:
+                    return None
+                new = old.replace(args["old_text"], args["new_text"], 1)
+            else:
+                new = str(args["content"])
+            if not docs_only.changes_code(old, new):
+                return None
+            others = []
+            for m in reversed(mess):
+                if m.get("role") == "tool" and _tool_name(mess, m.get("tool_call_id")) == "search_codebase":
+                    others = [line.strip() for line in str(m.get("content", "")).splitlines()
+                              if line and not line.startswith((" ", ".")) and line.strip() != path]
+                    break
+            return docs_only.refusal(path, others[:6])
+        except Exception:
+            return None
+
     def _quarantine(self, mess, name, raw):
         """Replace raw external output with the facts a tool-less filtering call extracts from it.
         If the filter fails, the output is withheld rather than passed on raw."""
@@ -596,6 +627,8 @@ class Orchestrator:
                 diff = None
                 if name in EDIT_TOOLS:
                     review_error, diff = self._review(name, args)
+                    if not review_error:
+                        review_error = self._docs_only_error(mess, name, args)
                     if review_error:
                         mess.append({"role": "tool", "tool_call_id": tool_id, "content": review_error})
                         continue
