@@ -234,4 +234,4 @@ class FileTools:
                 documents.append((rel, full.read_text(encoding="utf-8")))
             except (ValueError, OSError, UnicodeDecodeError):
                 continue
-        return truncate_output(code_search.rank(documents, query))
+        return truncate_output(code_search.search(documents, query))

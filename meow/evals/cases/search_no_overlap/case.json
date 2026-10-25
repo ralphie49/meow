@@ -1,0 +1,5 @@
+{
+  "id": "search_no_overlap",
+  "description": "Find a function whose code shares no words with the task (a description of what it does), among look-alike functions, then edit only that file",
+  "task": "Somewhere in this project there is a function that removes duplicate entries from a list but keeps the first occurrence of each one. Find it and add a short docstring to it. Do not change any other file."
+}

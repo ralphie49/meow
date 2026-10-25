@@ -94,7 +94,7 @@ tools = [
         "type": "function",
         "function": {
             "name": "search_codebase",
-            "description": "Search the files of the workspace. Pass a few keywords that describe what you are looking for (for example 'discount quantity 50'); names like BULK_THRESHOLD are split into words (bulk, threshold). Returns the best matching files, most relevant first, each with its matching lines and line numbers, so you can often tell from the result which file to open. A file that contains your exact text ranks first. Matching is by words, so use words the code is likely to contain.",
+            "description": "Search the files of the workspace. Pass a few keywords that describe what you are looking for (for example 'discount quantity 50'); names like BULK_THRESHOLD are split into words (bulk, threshold). Returns the best matching files, most relevant first, each with its matching lines and line numbers, so you can often tell from the result which file to open. A file that contains your exact text ranks first. Matching is by words, so use words the code is likely to contain. You can also describe what the code does in plain words: when meaning search is on, results tagged [similar in meaning] are code that means what you described even if it shares none of your words.",
             "parameters": {
                 "type": "object",
                 "properties": {

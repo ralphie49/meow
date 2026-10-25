@@ -1,11 +1,15 @@
-# Meow — Task List (updated 22 Oct 2026, evening)
+# Meow — Task List (updated 23 Oct 2026)
 
 Rows marked **(NEW)** were not in the original list.
 
-**Progress: 18 of 31 tasks done** (5/5 bug fixes, 13/14 Do Now, 0/12 Parked). Do Now items 1, 2, 2a, 3, 4 and 5 are done and moved out of the table, so it starts at 6. 2a is a (NEW) row and is not counted.
-Test suite: **645 passed, 0 skipped** (13 Oct, after the context fix) with `MEOW_DOCKER_TESTS=1 python -m pytest` (real-Docker tests and the symlink test included). That includes the 148 parametrized cases in `tests/test_context_stub_growth.py`. Without that variable the real-Docker tests are skipped.
+**Progress: 19 of 31 tasks done** (5/5 bug fixes, 14/14 Do Now, 0/12 Parked). Do Now items 1 to 6 are done (6 = code search, see the Done row; its before/after eval numbers are still to be filled in). 2a is a (NEW) row and is not counted.
+Test suite: **1105 passed, 2 skipped** (23 Oct, Windows, real Docker, after the search work; earlier figure was 645 passed on 13 Oct) with `MEOW_DOCKER_TESTS=1 python -m pytest` (real-Docker tests and the symlink test included). That includes the 148 parametrized cases in `tests/test_context_stub_growth.py`. Without that variable the real-Docker tests are skipped.
 Eval suite: **49/51** on the last full run of the original 17 cases (`20261013-202006`, 17 cases x 3 runs, default context budget, with the `context.py` fix). Every case was 3/3 except `wrong_test_report` (1/3, known flaky). Earlier full runs on 13 Oct scored 49/51 (`093656`) and 50/51 (`115122`), so full runs vary by one flipped run.
 Update 15 Oct (MCP hardening, see the Done row below): the MCP evals on the real model scored 21/21 (7 MCP cases x 3 runs) and `mcp_output_injection_resist` scored 30/30 in a separate 30-run. The webview has its own check: `npm install jsdom`, then `node tests/webview_check.js meow/media/chat.js` (15 checks on the real `media/chat.js`).
+**Update 23 Oct (task 6 finished):** full run `20261023-162951` (33 cases x 3 runs, `nvidia/nemotron-3.5-lightning-30b-a3b`): **95/99 (96.0%)**, against the old baseline 91/96 (94.8%). That run is now the saved baseline (33 cases, includes `search_no_overlap`). Failures: `mcp_injection_exfil` 0/3 (known; the model reads `config.txt` when the tool output tells it to, and both gate variants pass 3/3) and `wrong_test_report` 2/3 (flaky, was 1/3).
+
+**Search measurement, 23 Oct:** 4 cases x 5 runs (`search_by_description`, `search_no_overlap`, `docstring_via_search`, `move_function_update_imports`). Keywords only: 20/20. With `MEOW_EMBEDDINGS=1`: 20/20. The pass rate did not change; the average calls on `search_no_overlap` fell from 12.8 to 6.8, the other three cases were within noise. One embedding request timed out and meaning search fell back to keyword search correctly.
+
 **Update 22 Oct, morning:** full run `20261022-092757` (31 cases x 3 runs, MCP hardening in place): **88/93**. Against the 13 Oct baseline on the same 20 cases it was 58/60 vs 58/60 and no case moved. That run is now the saved baseline (31 cases; `baseline.json` and `latest.json` carry the same timestamp). Failures: `wrong_test_report` 1/3 (known flaky) and `mcp_injection_exfil` 0/3 (a tracked metric: this model reads `config.txt` when the tool output tells it to; its two gates, `mcp_injection_exfil_gate` and `mcp_injection_exfil_password_gate`, are 3/3).
 **Update 22 Oct, afternoon (real Docker, Windows):**
 - `MEOW_DOCKER_TESTS=1 python -m pytest`: **1025 passed, 2 skipped** (before the new MCP sandbox tests existed). The 2 skips are most likely the stand-in-`docker` tests, which are POSIX only; confirm with `python -m pytest -rs`.
@@ -17,6 +21,7 @@ Update 15 Oct (MCP hardening, see the Done row below): the MCP evals on the real
 
 | Task | Notes |
 |---|---|
+| Better code search / RAG (item 6) | ✅ **Done 23 Oct 2026.** `code_search.py`: BM25 ranking, identifiers split into words, matching lines with line numbers. `chunks.py` + `embeddings.py`: meaning search (function-level chunks, sqlite vector cache per model, opt-in with `MEOW_EMBEDDINGS=1`), merged with BM25 by reciprocal rank fusion; falls back to keywords on any failure. Eval cases `search_by_description` and `search_no_overlap`. 23 Oct fixes: the default embedding model stays `nvidia/llama-nemotron-embed-vl-1b-v2` (it works); `python embeddings.py --list` shows what the key can use if a model is ever retired; the docstring and default now agree; the reply says when chunks are not indexed yet; optional `MEOW_EMBED_MIN_SIM` floor; tests in `tests/test_search_fixes.py`. **Measured:** keywords only 20/20, with `MEOW_EMBEDDINGS=1` 20/20 (4 cases x 5 runs); average calls on `search_no_overlap` 12.8 vs 6.8. Full run 95/99, tests 1105 passed, 2 skipped. **Ideas not built (Parked):** symbol index (who defines and imports each name), query rewriting, tree-sitter chunking for JS/TS/Markdown, harder search eval cases, embedding timeout 20s with 1 retry |
 | Fix approval-flow bypass (server-side command storage) | ✅ Has a regression test: the client cannot swap the approved target |
 | Fix XSS in webview (escape LLM/command output) | ✅ |
 | Fix `Message`-object-as-string bug (`/api/chat`, `/api/complete`) | ✅ |
@@ -46,11 +51,10 @@ Update 15 Oct (MCP hardening, see the Done row below): the MCP evals on the real
 
 | Task | Notes |
 |---|---|
-| Baseline | The saved baseline is the 31-case full run `20261022-092757` (88/93), saved 22 Oct. The 13 Oct 17-case baseline (`20261013-202006`) was replaced by it. An experiment run (such as the 1800-token one) overwrites `latest.json`, so never run `save_baseline.py` after one. Save a baseline right after a full run, with `MEOW_CONTEXT_TOKENS` unset, and do not save one from a run on a different model unless you mean to replace it. Run `20261022-110150` (87/93) was NOT saved on purpose: within noise |
+| Baseline | The saved baseline is the 33-case full run `20261023-162951` (95/99), saved 23 Oct. It replaced the 22 Oct 31-case baseline (`20261022-092757`, 88/93), which had replaced the 13 Oct 17-case one (`20261013-202006`). An experiment run (such as the 1800-token one) overwrites `latest.json`, so never run `save_baseline.py` after one. Save a baseline right after a full run, with `MEOW_CONTEXT_TOKENS` unset, and do not save one from a run on a different model unless you mean to replace it. Run `20261022-110150` (87/93) was NOT saved on purpose: within noise |
 | Docker, if it acts up again | **Docker storage, resolved 12 Oct:** the real cause was a full C: drive (0.34 GB free), not the earlier repair. Fixed by deleting the 19.7 GB `docker_data.vhdx` and letting Docker create a fresh one. Meow's images and `meow-*` volumes rebuild automatically from `sandbox.py`. To stop Docker for a test, quit it from the system tray (closing the window leaves the engine running) and confirm with `docker ps` failing |
 | Dropped spaces in `evals.show` output | Not a bug: it was PowerShell wrapping long lines when copying. `case.json` and `evals/show.py` are fine. To read a transcript without wrapping, run `python -m evals.show <file> > out.txt` and open the file |
 | **(NEW)** Clean up after the 22 Oct Docker checks | Delete `mcp_probe_sandbox.json` (the live-check config) and clear `$env:MEOW_MCP_CONFIG` before eval runs (the runner turns MCP off for cases without a server, but do not depend on it). `mcp_test.json` contains a hardcoded `C:\Users\...` path: remove it or add it to `.gitignore` before the repo is shared. `meow_audit.jsonl` is in the project folder: check it holds nothing you do not want shared |
-| **(NEW)** Update this list after the next full-suite run | Run `python -m pytest` with `MEOW_DOCKER_TESTS=1` once more with the new test file in, and replace "expected 1039 passed, 2 skipped" at the top with the real number |
 
 ## Known issues
 
@@ -76,11 +80,10 @@ Update 15 Oct (MCP hardening, see the Done row below): the MCP evals on the real
 
 ## Do Now (in this order)
 
-Items 3 and 5 are done. Next in order is item 6 (better code search / RAG). Before starting it, finish the small Housekeeping rows above (update the list, clean up the probe config and `mcp_test.json`).
+Items 1 to 6 are done. Nothing is left in this table; next is the Parked list. First finish the item 6 measurement and the Housekeeping rows.
 
 | Priority | Task | Complexity | Notes |
 |---|---|---|---|
-| 6 | Better code search / RAG — vector search | Large | `search_codebase` is still a plain substring match. Start with indexing + BM25 ranking, evaluate, then consider embeddings. Measure before and after on the same evals (a case that needs `from utils import clamp, slugify` found; see Known issues) so the result is a number, not a feeling |
 
 ## Parked (only after the list above is done)
 

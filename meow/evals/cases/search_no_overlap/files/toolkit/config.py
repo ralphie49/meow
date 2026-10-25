@@ -1,0 +1,2 @@
+LANGUAGE = "en"
+MAX_WIDTH = 80
