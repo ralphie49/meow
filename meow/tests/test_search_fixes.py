@@ -47,3 +47,12 @@ def test_embedding_requests_have_a_short_timeout_and_one_retry():
     assert embeddings.MAX_RETRIES == 1
     # worst case before falling back to keyword search: (retries + 1) * timeout
     assert (embeddings.MAX_RETRIES + 1) * embeddings.REQUEST_TIMEOUT <= 60
+
+
+def test_meaning_hit_shows_the_function_name_even_when_a_keyword_line_is_inside_it():
+    documents = [("results.py", "def podium(entries):\n    return sorted(entries, reverse=True)[:3]\n"),
+                 ("other.py", "def label(scores):\n    return 'three highest scores'\n")]
+    hits = [embeddings.Hit("results.py", 1, 2, "def podium(entries):", 0.50)]
+    out = code_search.rank_hybrid(documents, "sorted reverse", hits)
+    assert "def podium(entries):" in out
+    assert code_search.SEMANTIC_TAG in out
