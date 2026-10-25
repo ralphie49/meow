@@ -33,6 +33,8 @@ DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 QUERY_INSTRUCTION = "Instruct: Retrieve code or text based on user query.\nQuery: "
 BATCH = 16                  # texts per request
 MAX_NEW_PER_SEARCH = 200    # new chunks embedded per search; the rest follow on later searches
+REQUEST_TIMEOUT = float(os.getenv("MEOW_EMBED_TIMEOUT") or 20)   # seconds per request; one bad request can no longer stall a search for minutes
+MAX_RETRIES = 1
 COOLDOWN_SECONDS = 120      # after a failure, use keyword search only for this long
 QUERY_CACHE_SIZE = 128
 
@@ -95,7 +97,7 @@ class Embedder:
                 raise EmbeddingError("no API key: set NVIDIA_API_KEY or MEOW_EMBED_API_KEY")
             from openai import OpenAI
             self._client = OpenAI(api_key=key, base_url=os.getenv("MEOW_EMBED_BASE_URL") or DEFAULT_BASE_URL,
-                      max_retries=1, timeout=20)
+                                  max_retries=MAX_RETRIES, timeout=REQUEST_TIMEOUT)
         return self._client
 
     def _request(self, texts, kind):
