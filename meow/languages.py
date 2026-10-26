@@ -8,7 +8,7 @@ It is deliberately cautious: when a file cannot be read reliably (an unterminate
 extension) the functions return None or [] and the callers fall back to the old behaviour.
 
 Supported by extension: C-style languages (js jsx mjs cjs ts tsx java go rs c h cpp cc cxx hpp cs kt kts swift
-scala dart php groovy m), hash-comment languages (rb sh bash pl r yml yaml toml) and dash-comment languages (lua sql).
+scala dart php groovy m zig sol), hash-comment languages (rb sh bash pl r yml yaml toml ex exs jl nim cr) and dash-comment languages (lua sql).
 Function boundaries are found for the brace languages above, Ruby (def ... end) and shell.
 Known limits: regular-expression literals that contain quotes or // can confuse the comment scanner;
 nested block comments (Rust, Swift) are not nested; Ruby heredocs are treated as ordinary lines.
@@ -17,13 +17,13 @@ import os
 import re
 from dataclasses import dataclass
 
-_C_STYLE = "js jsx mjs cjs ts tsx java go rs c h cpp cc cxx hpp cs kt kts swift scala dart php groovy m".split()
-_HASH = "rb sh bash pl r yml yaml toml".split()
+_C_STYLE = "js jsx mjs cjs ts tsx java go rs c h cpp cc cxx hpp cs kt kts swift scala dart php groovy m zig sol".split()
+_HASH = "rb sh bash pl r yml yaml toml ex exs jl nim cr".split()
 _DASH = "lua sql".split()
 
 # extensions whose single quote is a character literal only ('a', '\n'), never a string, so Rust lifetimes
 # like <'a> do not start a string
-_CHAR_QUOTE = {"rs", "c", "h", "cpp", "cc", "cxx", "hpp", "cs", "java", "go", "kt", "kts", "swift", "scala", "m"}
+_CHAR_QUOTE = {"rs", "c", "h", "cpp", "cc", "cxx", "hpp", "cs", "java", "go", "kt", "kts", "swift", "scala", "m", "zig"}
 _BACKTICK_STRINGS = {"js", "jsx", "mjs", "cjs", "ts", "tsx", "go", "sh", "bash"}
 _BLOCK = {"lua": ("--[[", "]]"), "rb": ("=begin", "=end")}
 
@@ -160,6 +160,8 @@ _PATTERNS = {
     "go": [re.compile(r"^\s*func\s+(?:\([^)]*\)\s*)?(\w+)\s*[\[(]")],
     "rs": [re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+\S+\s+)?fn\s+(\w+)")],
     "php": [re.compile(r"\bfunction\s+&?(\w+)\s*\(")],
+    "sol": [re.compile(r"\bfunction\s+(\w+)\s*\(")],
+    "zig": [re.compile(r"^\s*(?:pub\s+)?(?:export\s+)?(?:inline\s+)?fn\s+(\w+)")],
     "kt": [re.compile(r"\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?(\w+)\s*\(")],
     "swift": [re.compile(r"\bfunc\s+(\w+)")],
     "scala": [re.compile(r"\bdef\s+(\w+)")],

@@ -1,9 +1,16 @@
 import os
 import re
 import shlex
+import toolchains
 from guardrails import check_command_args
 
-ALLOWED_PROGRAMS = ["pytest", "python", "pip", "npm", "node", "mvn", "cargo", "go"]
+# every program of every toolchain in toolchains.py
+ALLOWED_PROGRAMS = toolchains.programs()
+
+GIT_REFUSED = ("git cannot be run with run_command: the sandbox has no repository, and Meow never commits, pushes or "
+               "changes history for you. To look at the repository use the read-only tools git_status, git_diff "
+               "(staged=true for staged changes) and git_log. To write a commit message, read the diff with git_diff and "
+               "put the message in your answer; do not create a file for it and do not run git commit.")
 
 # Standalone tokens that only mean something to a shell: | || & && ; > >> < 2>&1 2> ...
 SHELL_OPERATOR = re.compile(r"^(\|\|?|&&?|;|\d*[<>]{1,2}(&\d+)?)$")
@@ -28,6 +35,8 @@ def command_rejection_reason(command):
         return "The command could not be parsed (unbalanced quotes?)"
     if not parts:
         return "The command is empty"
+    if parts[0] == "git":
+        return GIT_REFUSED
     if parts[0] not in ALLOWED_PROGRAMS:
         return f"Allowed programs: {', '.join(ALLOWED_PROGRAMS)}"
     for p in parts[1:]:

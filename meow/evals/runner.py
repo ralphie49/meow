@@ -57,6 +57,7 @@ class Case:
     timeout: int = 300                  # wall-clock seconds for the agent run
     noop_passes: bool = False           # True when doing nothing is a correct result
     extra_files: dict = field(default_factory=dict)   # path -> text, added to the workspace
+    git_commits: list = field(default_factory=list)   # [{message, files: {path: text}, stage_only?}] built into a git repo
 
 
 def load_case(directory):
@@ -113,7 +114,30 @@ def prepare_workspace(case, workspace):
         target = Path(workspace) / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
+    if case.git_commits:
+        build_git_history(case.git_commits, workspace)
     return snapshot(workspace)
+
+
+def build_git_history(commits, workspace):
+    """Turn the workspace into a git repository. Each entry writes its files and commits them; an entry with
+    stage_only stages them without committing; one with leave_unstaged only writes them."""
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=Eval", "-c", "user.email=eval@example.com", "-c", "commit.gpgsign=false",
+                        *args], cwd=workspace, check=True, capture_output=True)
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-q", "--allow-empty", "-m", "Initial files")
+    for entry in commits:
+        for rel, text in entry.get("files", {}).items():
+            target = Path(workspace) / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        if entry.get("leave_unstaged"):
+            continue
+        git("add", "-A")
+        if not entry.get("stage_only"):
+            git("commit", "-q", "-m", entry["message"])
 
 
 @functools.lru_cache(maxsize=1)
