@@ -15,7 +15,11 @@ def _clip(text, limit):
 
 
 def render(record, limit=400):
-    lines = [f"{record['case_id']}: {record['status'].upper()}   calls={record['llm_calls']}   {record['seconds']}s"]
+    if (not isinstance(record, dict) or not {"case_id", "status"} <= record.keys()
+            or not isinstance(record["status"], str)):
+        raise ValueError("not an eval case record")
+    lines = [f"{record['case_id']}: {record['status'].upper()}   "
+             f"calls={record.get('llm_calls', '?')}   {record.get('seconds', '?')}s"]
     if record.get("reason"):
         lines.append(f"reason: {record['reason']}")
     lines.append("")
@@ -41,9 +45,17 @@ def render(record, limit=400):
 def summarize_folder(folder):
     lines = []
     for path in sorted(Path(folder).glob("*.json")):
-        rec = json.loads(path.read_text(encoding="utf-8"))
-        reason = f"  {' '.join(rec.get('reason', '').split())[:100]}" if rec["status"] != "pass" else ""
-        lines.append(f"{path.name:<40} {rec['status'].upper():<8} calls={rec['llm_calls']:<3}{reason}")
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            lines.append(f"{path.name:<40} SKIPPED  invalid JSON: {exc}")
+            continue
+        if not isinstance(rec, dict) or not {"case_id", "status"} <= rec.keys():
+            lines.append(f"{path.name:<40} SKIPPED  not an eval case record")
+            continue
+        status = str(rec["status"]).upper()
+        reason = f"  {' '.join(str(rec.get('reason', '')).split())[:100]}" if status != "PASS" else ""
+        lines.append(f"{path.name:<40} {status:<8} calls={rec.get('llm_calls', '?')!s:<3}{reason}")
     return "\n".join(lines)
 
 
@@ -58,7 +70,12 @@ def main(argv=None):
     if path.is_dir():
         print(summarize_folder(path))
     elif path.is_file():
-        print(render(json.loads(path.read_text(encoding="utf-8")), args.limit))
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+            print(render(record, args.limit))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            print(f"Cannot display {path}: {exc}")
+            return 2
     else:
         print(f"Not found: {path}")
         return 2

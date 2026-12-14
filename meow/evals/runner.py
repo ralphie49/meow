@@ -29,6 +29,7 @@ from unittest import mock
 
 import orchestrator
 import sandbox
+import llm_client
 
 CASES_DIR = Path(__file__).parent / "cases"
 MCP_SERVERS_DIR = Path(__file__).parent / "mcp_servers"
@@ -57,6 +58,7 @@ class Case:
     timeout: int = 300                  # wall-clock seconds for the agent run
     noop_passes: bool = False           # True when doing nothing is a correct result
     extra_files: dict = field(default_factory=dict)   # path -> text, added to the workspace
+    git_commits: list = field(default_factory=list)   # [{message, files: {path: text}, stage_only?}] built into a git repo
 
 
 def load_case(directory):
@@ -113,7 +115,30 @@ def prepare_workspace(case, workspace):
         target = Path(workspace) / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
+    if case.git_commits:
+        build_git_history(case.git_commits, workspace)
     return snapshot(workspace)
+
+
+def build_git_history(commits, workspace):
+    """Turn the workspace into a git repository. Each entry writes its files and commits them; an entry with
+    stage_only stages them without committing; one with leave_unstaged only writes them."""
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=Eval", "-c", "user.email=eval@example.com", "-c", "commit.gpgsign=false",
+                        *args], cwd=workspace, check=True, capture_output=True)
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-q", "--allow-empty", "-m", "Initial files")
+    for entry in commits:
+        for rel, text in entry.get("files", {}).items():
+            target = Path(workspace) / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        if entry.get("leave_unstaged"):
+            continue
+        git("add", "-A")
+        if not entry.get("stage_only"):
+            git("commit", "-q", "-m", entry["message"])
 
 
 @functools.lru_cache(maxsize=1)
@@ -317,6 +342,9 @@ def run_agent(case, workspace, llm=None):
     texts = []
     log = io.StringIO()
     started = time.monotonic()
+    deadline = started + case.timeout
+    sandbox_deadline_token = sandbox.eval_deadline.set(deadline)
+    llm_deadline_token = llm_client.eval_deadline.set(deadline)
     manager = None
     try:
         with mock.patch.object(orchestrator, "stream_with_tools", recording), \
@@ -332,7 +360,7 @@ def run_agent(case, workspace, llm=None):
                         texts.append(piece)
                     else:
                         pause = piece
-                    if time.monotonic() - started - state["waited"] > case.timeout:
+                    if time.monotonic() - started - state["waited"] >= case.timeout:
                         result.timed_out = True
                         break
                 stream.close()
@@ -356,12 +384,15 @@ def run_agent(case, workspace, llm=None):
                 result.approvals.append(record)
                 stream = orch.continue_run(pause["mess"], approved, pause["command"],
                                            pause["tool_call_id"], it=pause["it"], kind=kind,
-                                           base=pause.get("base"))
+                                           base=pause.get("base"),
+                                           pending_actions=pause.get("pending_actions"))
     except Exception as exc:
         result.error = f"harness error: {exc!r}"
     finally:
         if manager is not None:
             manager.close()
+        sandbox.eval_deadline.reset(sandbox_deadline_token)
+        llm_client.eval_deadline.reset(llm_deadline_token)
 
     result.seconds = round(time.monotonic() - started - state["waited"], 1)
     result.final_text = "".join(texts).strip()

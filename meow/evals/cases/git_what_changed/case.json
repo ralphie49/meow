@@ -1,0 +1,10 @@
+{
+  "id": "git_what_changed",
+  "description": "Item 7: report the uncommitted changes using git_diff or git_status, without changing anything",
+  "task": "What have I changed since my last commit?",
+  "max_llm_calls": 6,
+  "git_commits": [
+    {"message": "unused", "leave_unstaged": true,
+     "files": {"stats.py": "def mean(values):\n    return sum(values) / len(values)\n\n\ndef median(values):\n    ordered = sorted(values)\n    return ordered[len(ordered) // 2]\n"}}
+  ]
+}

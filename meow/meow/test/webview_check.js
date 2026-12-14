@@ -26,7 +26,8 @@ function section(fn) {
 
 function webview() {
     const dom = new JSDOM(
-        '<div id="messages"></div><textarea id="input"></textarea><button id="send"></button>',
+        '<div id="messages"></div><div id="attachment-list"></div><textarea id="input"></textarea>' +
+        '<button id="attach-file"></button><button id="attach-folder"></button><button id="send"></button>',
         { runScripts: 'outside-only', pretendToBeVisual: true })
     const posted = []
     dom.window.acquireVsCodeApi = () => ({ postMessage: m => posted.push(m) })
@@ -36,6 +37,32 @@ function webview() {
 }
 
 const WARNING = 'The model proposed this after reading output from an external tool. Check it.'
+
+// 0. file and folder context can be added, removed, and submitted without exposing file bytes to the webview
+section(() => {
+    const { doc, posted, send } = webview()
+    send({ attachmentsChanged: [{ id: 'a1', name: 'src/app.py' }] })
+    check('attachment chip displays the selected path', doc.querySelector('.attachment-name')?.textContent === 'src/app.py')
+    doc.querySelector('.attachment-remove').click()
+    check('removing a chip requests removal by opaque id',
+        posted.some(message => message.command === 'removeAttachment' && message.id === 'a1'))
+    send({ attachmentsChanged: [{ id: 'a2', name: 'src/app.py' }] })
+    doc.getElementById('input').value = 'Review this'
+    doc.getElementById('send').click()
+    const request = posted.find(message => message.command === 'chat')
+    check('chat sends only attachment ids with the prompt',
+        request?.message === 'Review this' && request.attachmentIds?.[0] === 'a2'
+            && !Object.hasOwn(request, 'attachmentContents'))
+})
+
+section(() => {
+    const { doc, posted } = webview()
+    doc.getElementById('attach-file').click()
+    doc.getElementById('attach-folder').click()
+    check('file and folder controls request native pickers',
+        posted.some(message => message.command === 'attachFiles')
+            && posted.some(message => message.command === 'attachFolder'))
+})
 
 // 1. a warning is drawn as text, above the command, and the card is marked
 section(() => {

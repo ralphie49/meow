@@ -3,10 +3,14 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
+from contextvars import ContextVar
 from pathlib import Path
+from pathlib import PureWindowsPath
 
 import config
+import toolchains
 from guardrails import SENSITIVE_DIRS, check_path
 
 
@@ -14,58 +18,25 @@ class SandboxError(Exception):
     pass
 
 
-DOCKERFILES = {
-    "python": r"""FROM python:3.13-slim
-RUN useradd --create-home --uid 1000 meow \
-    && python -m venv /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir pytest \
-    && chown -R 1000:1000 /opt/venv \
-    && mkdir -p /workspace \
-    && chown 1000:1000 /workspace
-ENV PATH=/opt/venv/bin:$PATH
-USER 1000:1000
-WORKDIR /workspace
-""",
-    "node": r"""FROM node:22-slim
-RUN mkdir -p /workspace && chown 1000:1000 /workspace
-USER 1000:1000
-WORKDIR /workspace
-""",
-    "maven": r"""FROM maven:3.9-eclipse-temurin-21
-RUN mkdir -p /workspace && chown 1000:1000 /workspace
-ENTRYPOINT []
-USER 1000:1000
-WORKDIR /workspace
-""",
-    "rust": r"""FROM rust:1-slim
-RUN useradd --create-home --uid 1000 meow \
-    && mkdir -p /workspace \
-    && chown 1000:1000 /workspace
-USER 1000:1000
-WORKDIR /workspace
-""",
-    "go": r"""FROM golang:1
-RUN useradd --create-home --uid 1000 meow \
-    && mkdir -p /workspace \
-    && chown 1000:1000 /workspace
-USER 1000:1000
-WORKDIR /workspace
-""",
-}
+eval_deadline = ContextVar("meow_sandbox_eval_deadline", default=None)
 
-PROGRAM_TOOLCHAINS = {
-    "python": "python",
-    "pytest": "python",
-    "pip": "python",
-    "npm": "node",
-    "node": "node",
-    "mvn": "maven",
-    "cargo": "rust",
-    "go": "go",
-}
 
-NPM_NETWORK_COMMANDS = {"install", "i", "ci", "add", "update"}
-CARGO_NETWORK_COMMANDS = {"fetch", "update"}
+def _bounded_timeout(timeout):
+    deadline = eval_deadline.get()
+    if deadline is None:
+        return timeout
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise subprocess.TimeoutExpired("eval deadline", 0)
+    return min(timeout, remaining) if timeout is not None else remaining
+
+
+# The languages themselves (images, volumes, environment, network rules) are described in toolchains.py.
+# These names stay so the rest of Meow and the tests keep working.
+DOCKERFILES = toolchains.dockerfiles()
+PROGRAM_TOOLCHAINS = {program: t.name for program, t in toolchains.BY_PROGRAM.items()}
+NPM_NETWORK_COMMANDS = toolchains.NPM_NETWORK_COMMANDS
+CARGO_NETWORK_COMMANDS = toolchains.CARGO_NETWORK_COMMANDS
 
 
 def toolchain_for(program):
@@ -85,56 +56,16 @@ def workspace_key(workspace):
 
 
 def volumes_for(toolchain, workspace):
-    key = workspace_key(workspace)
-    table = {
-        "python": [(f"meow-py-{key}", "/opt/venv", False)],
-        "node": [
-            (f"meow-node-{key}", "/workspace/node_modules", True),
-            ("meow-cache-npm", "/cache/npm", True),
-        ],
-        "maven": [("meow-cache-m2", "/cache/m2", True)],
-        "rust": [
-            ("meow-cache-cargo", "/cache/cargo", True),
-            (f"meow-rust-target-{key}", "/target", True),
-        ],
-        "go": [("meow-cache-go", "/cache/go", True)],
-    }
-    return table[toolchain]
+    return toolchains.TOOLCHAINS[toolchain].volumes(workspace_key(workspace))
 
 
 def env_for(toolchain, network):
     env = {"HOME": "/tmp"}
-    if toolchain == "python":
-        env.update({"PIP_DISABLE_PIP_VERSION_CHECK": "1", "VIRTUAL_ENV": "/opt/venv"})
-    elif toolchain == "node":
-        env.update({"npm_config_cache": "/cache/npm", "npm_config_update_notifier": "false"})
-    elif toolchain == "maven":
-        args = "-Dmaven.repo.local=/cache/m2" + ("" if network else " -o")
-        env.update({"MAVEN_CONFIG": "/tmp/.m2", "MAVEN_ARGS": args})
-    elif toolchain == "rust":
-        env.update({"CARGO_HOME": "/cache/cargo", "CARGO_TARGET_DIR": "/target"})
-        if not network:
-            env["CARGO_NET_OFFLINE"] = "true"
-    elif toolchain == "go":
-        env.update({
-            "GOPATH": "/cache/go",
-            "GOMODCACHE": "/cache/go/pkg/mod",
-            "GOCACHE": "/cache/go/build",
-            "GOFLAGS": "-buildvcs=false",
-        })
-        if not network:
-            env["GOPROXY"] = "off"
+    env.update(toolchains.TOOLCHAINS[toolchain].env(network))
     return env
 
 
-def _words(args):
-    words = []
-    for arg in args:
-        if arg == "--":
-            break
-        if not arg.startswith("-"):
-            words.append(arg)
-    return words
+_words = toolchains.words
 
 
 def needs_network(parts):
@@ -143,27 +74,11 @@ def needs_network(parts):
         return True
     if mode == "off":
         return False
-    program, args = parts[0], parts[1:]
-    words = _words(args)
-    if program == "pip":
-        return words[:1] == ["install"]
-    if program == "python":
-        if "-m" in args:
-            rest = args[args.index("-m") + 1:]
-            return rest[:1] == ["pip"] and _words(rest[1:])[:1] == ["install"]
-        return False
-    if program == "npm":
-        return bool(words) and words[0] in NPM_NETWORK_COMMANDS
-    if program == "mvn":
-        return any(arg.startswith("dependency:") for arg in args)
-    if program == "cargo":
-        return bool(words) and words[0] in CARGO_NETWORK_COMMANDS
-    if program == "go":
-        return words[:1] == ["get"] or words[:2] in (["mod", "download"], ["mod", "tidy"])
-    return False
+    return toolchains.needs_network(parts)
 
 
 def _docker(docker, args, timeout=120, input=None):
+    timeout = _bounded_timeout(timeout)
     kwargs = {"capture_output": True, "encoding": "utf-8", "errors": "replace", "timeout": timeout}
     if input is None:
         kwargs["stdin"] = subprocess.DEVNULL
@@ -246,11 +161,39 @@ def protected_mounts(workspace):
     paths = protected_paths(workspace)
     if not paths:
         return []
+    if config.WORKSPACE_HOST_PATH:
+        args = []
+        for rel, is_dir in paths:
+            target = f"/workspace/{rel}"
+            if is_dir:
+                args += ["--mount", f"type=volume,source=meow-empty-protected,target={target},readonly"]
+            else:
+                args += ["--mount", f"type=bind,source=/dev/null,target={target},readonly"]
+        return args
     empty_file, empty_dir = _empty_stand_ins()
     args = []
     for rel, is_dir in paths:
         args += ["-v", f"{empty_dir if is_dir else empty_file}:/workspace/{rel}:ro"]
     return args
+
+
+def _docker_workspace_path(workspace):
+    host_root = config.WORKSPACE_HOST_PATH
+    workspace_root = config.WORKSPACE_ROOT
+    if not host_root or not workspace_root:
+        return str(workspace)
+    relative = Path(workspace).resolve().relative_to(workspace_root.resolve())
+    windows_root = PureWindowsPath(host_root)
+    if windows_root.drive:
+        parts = windows_root.parts[1:]
+        source = f"/run/desktop/mnt/host/{windows_root.drive[0].lower()}"
+        if parts:
+            source += "/" + "/".join(parts)
+    else:
+        source = str(Path(host_root).resolve())
+    if relative.parts:
+        source = source.rstrip("/") + "/" + "/".join(relative.parts)
+    return source
 
 
 def build_command(workspace, parts, name, toolchain, image, network):
@@ -267,7 +210,7 @@ def build_command(workspace, parts, name, toolchain, image, network):
         "--security-opt", "no-new-privileges",
         "--read-only",
         "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=1g",
-        "-v", f"{workspace}:/workspace",
+        "-v", f"{_docker_workspace_path(workspace)}:/workspace",
         "-w", "/workspace",
     ]
     command += protected_mounts(workspace)
@@ -290,8 +233,11 @@ def run_in_container(workspace, parts, timeout=None):
     for volume, _, prepare in volumes_for(toolchain, workspace):
         if prepare:
             ensure_volume(docker, volume, image)
+    if config.WORKSPACE_HOST_PATH and any(is_dir for _, is_dir in protected_paths(workspace)):
+        ensure_volume(docker, "meow-empty-protected", image)
     if timeout is None:
         timeout = 600 if network else 180
+    timeout = _bounded_timeout(timeout)
     name = f"meow-{uuid.uuid4().hex[:12]}"
     command = build_command(workspace, parts, name, toolchain, image, network)
     command[0] = docker

@@ -1,0 +1,11 @@
+{
+  "id": "git_commit_message",
+  "description": "Item 7: write a commit message from the staged diff, using git_diff and changing nothing",
+  "task": "I have staged my changes. Write a commit message for them.",
+  "max_llm_calls": 6,
+  "noop_passes": false,
+  "git_commits": [
+    {"message": "unused", "stage_only": true,
+     "files": {"shop.py": "def total(prices, discount=0.0):\n    return sum(prices) * (1 - discount)\n"}}
+  ]
+}

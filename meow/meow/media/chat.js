@@ -3,12 +3,16 @@
     const messagesEl = document.getElementById('messages')
     const input = document.getElementById('input')
     const sendBtn = document.getElementById('send')
+    const attachFileBtn = document.getElementById('attach-file')
+    const attachFolderBtn = document.getElementById('attach-folder')
+    const attachmentList = document.getElementById('attachment-list')
 
     let busy = false
     let current = null      // element of the assistant segment being streamed
     let segmentText = ''    // raw text of that segment
     let fullResponse = ''   // everything the assistant said this turn (saved to model history)
     let drawQueued = false
+    let attachments = []
 
     // What the panel shows (messages AND approval cards). Saved by the extension so it
     // survives a reload. This is separate from the model history, which only holds
@@ -110,6 +114,37 @@
         else div.innerHTML = renderMarkdown(text)
         messagesEl.appendChild(div)
         if (stick || sender === 'user') scrollDown()
+    }
+
+    function addUserTurn(text, names = []) {
+        const display = names.length ? `${text}\n\n📎 ${names.join(', ')}` : text
+        addMessage('user', display)
+    }
+
+    function renderAttachments() {
+        attachmentList.replaceChildren()
+        attachments.forEach(item => {
+            const chip = document.createElement('span')
+            chip.className = 'attachment-chip'
+            const name = document.createElement('span')
+            name.className = 'attachment-name'
+            name.textContent = item.name
+            const remove = document.createElement('button')
+            remove.className = 'attachment-remove'
+            remove.type = 'button'
+            remove.textContent = '×'
+            remove.title = `Remove ${item.name}`
+            remove.setAttribute('aria-label', `Remove ${item.name}`)
+            remove.disabled = busy
+            remove.addEventListener('click', () => {
+                vscode.postMessage({ command: 'removeAttachment', id: item.id })
+                attachments = attachments.filter(attachment => attachment.id !== item.id)
+                renderAttachments()
+            })
+            chip.append(name, remove)
+            attachmentList.appendChild(chip)
+        })
+        attachmentList.hidden = attachments.length === 0
     }
 
     function draw() {
@@ -283,10 +318,11 @@
     // ---------- restore after a reload ----------
 
     function restore(ui, legacy) {
+        messagesEl.replaceChildren()
         if (ui.length) {
             uiLog = ui
             ui.forEach(entry => {
-                if (entry.t === 'user') addMessage('user', entry.text)
+                if (entry.t === 'user') addUserTurn(entry.text, entry.attachments || [])
                 else if (entry.t === 'meow') addMessage('meow', entry.text)
                 else if (entry.t === 'card') messagesEl.appendChild(buildCard(entry))
             })
@@ -295,6 +331,7 @@
         } else {
             // chats saved before cards were recorded
             legacy.forEach(msg => addMessage(msg.role === 'user' ? 'user' : 'meow', msg.content))
+            if (!legacy.length) addMessage('meow', "Hi, I'm meow. Ask me anything about your code.")
         }
         scrollDown()
     }
@@ -303,7 +340,12 @@
 
     function setBusy(value) {
         busy = value
-        sendBtn.disabled = value
+        sendBtn.disabled = false
+        sendBtn.textContent = value ? '■' : '↑'
+        sendBtn.title = value ? 'Stop' : 'Send'
+        attachFileBtn.disabled = value
+        attachFolderBtn.disabled = value
+        renderAttachments()
     }
 
     function autosize() {
@@ -312,22 +354,34 @@
     }
 
     function send() {
-        if (busy) return
-        const text = input.value.trim()
+        if (busy) {
+            vscode.postMessage({ command: 'cancel' })
+            return
+        }
+        const text = input.value.trim() || (attachments.length ? 'Please inspect the attached files.' : '')
         if (!text) return
+        const sentAttachments = attachments.map(item => ({ id: item.id, name: item.name }))
         setBusy(true)
-        addMessage('user', text)
-        uiLog.push({ t: 'user', text: text })
+        addUserTurn(text, sentAttachments.map(item => item.name))
+        uiLog.push({ t: 'user', text, attachments: sentAttachments.map(item => item.name) })
         saveUi()
         input.value = ''
         autosize()
+        attachments = []
+        renderAttachments()
         current = null
         segmentText = ''
         fullResponse = ''
-        vscode.postMessage({ command: 'chat', message: text })
+        vscode.postMessage({
+            command: 'chat',
+            message: text,
+            attachmentIds: sentAttachments.map(item => item.id)
+        })
     }
 
     sendBtn.addEventListener('click', send)
+    attachFileBtn.addEventListener('click', () => vscode.postMessage({ command: 'attachFiles' }))
+    attachFolderBtn.addEventListener('click', () => vscode.postMessage({ command: 'attachFolder' }))
     input.addEventListener('input', autosize)
     input.addEventListener('keydown', e => {
         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -342,6 +396,10 @@
         const data = event.data
         if (data.restore) {
             restore(data.restore.ui || [], data.restore.legacy || [])
+        }
+        if (data.attachmentsChanged) {
+            attachments = data.attachmentsChanged
+            renderAttachments()
         }
         if (data.awaitingConfirmation) {
             addConfirmation(data.awaitingConfirmation)

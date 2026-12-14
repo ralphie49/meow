@@ -265,7 +265,10 @@ class McpManager:
                 try:
                     session = await self._connect(one, name, spec)
                 except Exception as e:
-                    self.errors[name] = f"{type(e).__name__}: {e}"
+                    detail = f"{type(e).__name__}: {e}"
+                    if spec.get("sandbox") and "connection closed" in str(e).lower():
+                        detail += ". Check that Docker Desktop is running and the configured sandbox image exists."
+                    self.errors[name] = detail
                     try:
                         await one.aclose()
                     except Exception:

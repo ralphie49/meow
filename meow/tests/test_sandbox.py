@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import time
 
 import pytest
 
@@ -161,6 +162,26 @@ def test_build_command_mounts_workspace_and_python_environment(tmp_path):
     assert option(cmd, "-w") == "/workspace"
 
 
+def test_docker_workspace_path_maps_container_workspace_to_windows_host(monkeypatch, tmp_path):
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    monkeypatch.setattr(config, "WORKSPACE_ROOT", tmp_path)
+    monkeypatch.setattr(config, "WORKSPACE_HOST_PATH", r"C:\Users\meow")
+
+    assert sandbox._docker_workspace_path(workspace) == "/run/desktop/mnt/host/c/Users/meow/project"
+
+
+def test_protected_mounts_use_daemon_accessible_sources_in_compose(monkeypatch, tmp_path):
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".env").write_text("secret", encoding="utf-8")
+    monkeypatch.setattr(config, "WORKSPACE_HOST_PATH", r"C:\Users\meow")
+
+    mounts = sandbox.protected_mounts(tmp_path)
+
+    assert ["--mount", "type=volume,source=meow-empty-protected,target=/workspace/.git,readonly"] == mounts[:2]
+    assert ["--mount", "type=bind,source=/dev/null,target=/workspace/.env,readonly"] == mounts[2:]
+
+
 def test_build_command_keeps_node_modules_in_a_volume(tmp_path):
     cmd = build(tmp_path, parts=("npm", "test"), toolchain="node")
     key = sandbox.workspace_key(tmp_path)
@@ -309,6 +330,27 @@ def test_run_in_container_gives_installs_network_and_longer_timeout(tmp_path, fa
     final = fake_docker.calls[-1]
     assert option(final, "--network") == "bridge"
     assert fake_docker.kwargs[-1]["timeout"] == 600
+
+
+def test_eval_deadline_caps_container_command_timeout(tmp_path, fake_docker):
+    token = sandbox.eval_deadline.set(time.monotonic() + 5)
+    try:
+        sandbox.run_in_container(tmp_path, ["pytest", "tests/"])
+    finally:
+        sandbox.eval_deadline.reset(token)
+
+    assert 0 < fake_docker.kwargs[-1]["timeout"] <= 5
+
+
+def test_expired_eval_deadline_stops_before_starting_a_container(tmp_path, fake_docker):
+    token = sandbox.eval_deadline.set(time.monotonic() - 1)
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            sandbox.run_in_container(tmp_path, ["pytest"])
+    finally:
+        sandbox.eval_deadline.reset(token)
+
+    assert fake_docker.calls == []
 
 
 def test_run_in_container_prepares_node_volumes_first(tmp_path, fake_docker):

@@ -9,6 +9,7 @@ from guardrails import check_path, check_content, check_read_size, truncate_outp
 from pathlib import Path
 
 MAX_DIFF_CHARS = 8000
+MISSING_FILE_DIGEST = "meow:missing"
 
 
 class FileTools:
@@ -47,10 +48,12 @@ class FileTools:
             f.write(text)
 
     def digest(self, filepath):
-        """sha256 of the file's bytes, or None if it is not a readable file in the workspace.
-        Used to detect that a file changed between a diff being shown and being approved."""
+        """sha256 of file bytes, MISSING_FILE_DIGEST, or None if the path cannot be checked.
+        Used to detect changes between a diff being shown and being approved."""
         try:
             full_path = self._resolve_safe(filepath)
+            if not full_path.exists():
+                return MISSING_FILE_DIGEST
             return hashlib.sha256(full_path.read_bytes()).hexdigest()
         except (ValueError, OSError):
             return None
@@ -127,14 +130,14 @@ class FileTools:
 
     def write_preview(self, filepath, content):
         """Returns (error, diff) for a write_file call, without writing anything.
-        diff is None when the file does not exist yet: creating a file needs no review."""
+        New files get an additions-only diff just like overwrites."""
         try:
             full_path = self._resolve_safe(filepath)
             problem = check_path(full_path.relative_to(self.workspace)) or check_content(content)
             if problem:
                 return f"Refused to write {filepath}: {problem}", None
             if not full_path.is_file():
-                return None, None
+                return None, self._diff(filepath, "", content.replace("\r\n", "\n"))
             problem = check_read_size(full_path.stat().st_size)
             if problem:
                 return None, f"(the existing file is not shown: {problem})"
@@ -234,4 +237,4 @@ class FileTools:
                 documents.append((rel, full.read_text(encoding="utf-8")))
             except (ValueError, OSError, UnicodeDecodeError):
                 continue
-        return truncate_output(code_search.rank(documents, query))
+        return truncate_output(code_search.search(documents, query))

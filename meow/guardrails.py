@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+import toolchains
+
 MAX_READ_BYTES = 200_000
 MAX_WRITE_BYTES = 2_000_000
 MAX_OUTPUT_CHARS = 20_000
@@ -41,11 +43,8 @@ ENV_TEMPLATES = {".env.example", ".env.sample", ".env.template"}
 SENSITIVE_SUFFIXES = {".pem", ".key", ".p12", ".pfx"}
 SENSITIVE_PREFIXES = ("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")
 
-BLOCKED_SUBCOMMANDS = {
-    "npm": {"exec", "x", "init", "create", "publish", "link"},
-    "cargo": {"install"},
-    "go": {"install", "generate"},
-}
+# commands that fetch and run code, publish, or create projects from templates: never allowed (see toolchains.py)
+BLOCKED_SUBCOMMANDS = toolchains.blocked_subcommands()
 BLOCKED_PYTHON_MODULES = {"ensurepip"}
 
 
@@ -130,6 +129,9 @@ def check_command_args(parts):
     program, args = parts[0], parts[1:]
     if program == "python":
         return _python_violation(args)
+    inline = toolchains.inline_code_violation(program, args)
+    if inline:
+        return inline
     blocked = BLOCKED_SUBCOMMANDS.get(program)
     if blocked:
         for arg in args:

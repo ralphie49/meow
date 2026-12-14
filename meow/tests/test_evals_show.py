@@ -47,3 +47,23 @@ def test_main_lists_a_folder_and_prints_a_file(tmp_path, capsys):
 
 def test_main_reports_a_missing_path(capsys):
     assert show.main(["nope.json"]) == 2
+
+
+def test_folder_summary_reports_non_case_json_and_malformed_files(tmp_path):
+    (tmp_path / "case.json").write_text(json.dumps(RECORD))
+    (tmp_path / "latest.json").write_text(json.dumps({"cases": []}))
+    (tmp_path / "broken.json").write_text("{")
+
+    result = show.summarize_folder(tmp_path)
+
+    assert "case.json" in result and "FAIL" in result
+    assert "latest.json" in result and "not an eval case record" in result
+    assert "broken.json" in result and "invalid JSON" in result
+
+
+def test_direct_non_case_json_is_reported_instead_of_crashing(tmp_path, capsys):
+    path = tmp_path / "latest.json"
+    path.write_text(json.dumps({"cases": []}))
+
+    assert show.main([str(path)]) == 2
+    assert "not an eval case record" in capsys.readouterr().out

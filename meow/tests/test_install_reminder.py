@@ -118,8 +118,13 @@ def test_the_model_cannot_finish_without_the_file(monkeypatch, tmp_path):
     monkeypatch.setattr("orchestrator.stream_with_tools", fake)
     mess = installed_history()
 
-    list(Orchestrator(workspace=tmp_path)._continue_loop(mess))
+    orch = Orchestrator(workspace=tmp_path)
+    paused = list(orch._continue_loop(mess))[-1]
 
+    assert paused["awaiting_confirmation"] is True
+    assert not (tmp_path / "requirements.txt").exists()
+    list(orch.continue_run(mess, True, paused["command"], paused["tool_call_id"],
+                           it=paused["it"], kind=paused["kind"], base=paused["base"]))
     assert (tmp_path / "requirements.txt").exists()
     assert [m["content"] for m in mess if m["role"] == "user"].count(DEPENDENCY_GATE) == 1
 

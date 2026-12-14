@@ -1,0 +1,25 @@
+services:
+  meow:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MEOW_WORKSPACE_ROOT: /workspace
+      MEOW_DATA_DIR: /home/meow/.meow
+      MEOW_WORKSPACE_HOST_PATH: ${MEOW_WORKSPACE_HOST_PATH:?Set MEOW_WORKSPACE_HOST_PATH to the absolute workspace path on the Docker host}
+    volumes:
+      - type: bind
+        source: ${MEOW_WORKSPACE_HOST_PATH:?Set MEOW_WORKSPACE_HOST_PATH to the absolute workspace path on the Docker host}
+        target: /workspace
+      - /var/run/docker.sock:/var/run/docker.sock
+      - meow-data:/home/meow/.meow
+    group_add:
+      - ${DOCKER_SOCKET_GID:-0}
+
+volumes:
+  meow-data:

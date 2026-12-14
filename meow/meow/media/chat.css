@@ -205,6 +205,65 @@ body {
 
 /* ----- input ----- */
 
+#attachment-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 12px 0;
+}
+#attachment-list[hidden] { display: none; }
+
+.attachment-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+    padding: 3px 6px 3px 9px;
+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+    border-radius: 12px;
+    background: var(--vscode-input-background);
+    font-size: 0.9em;
+}
+
+.attachment-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.attachment-remove,
+.attach {
+    border: 0;
+    cursor: pointer;
+    color: var(--vscode-foreground);
+    background: transparent;
+}
+
+.attachment-remove {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    font-size: 16px;
+}
+
+.attachment-remove:hover,
+.attach:hover:not(:disabled) {
+    background: var(--vscode-toolbar-hoverBackground);
+}
+
+.attach {
+    flex: 0 0 32px;
+    height: 32px;
+    border-radius: 50%;
+    font-size: 17px;
+}
+
+.attach:disabled,
+.attachment-remove:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
 #input-area {
     display: flex;
     align-items: flex-end;

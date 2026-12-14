@@ -6,6 +6,7 @@ __pycache__/
 dist/
 build/
 /meow/meow/.vscode
+/meow/meow/.vscode-test
 /meow/meow/node_modules
 /test
 node_modules/
@@ -18,3 +19,4 @@ mcp_probe_sandbox.json
 stuff.md
 
 meow/evals/results/runs/
+mcp_test.json

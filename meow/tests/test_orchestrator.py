@@ -59,7 +59,7 @@ def orch(tmp_path):
     return Orchestrator(workspace=tmp_path)
 
 
-def test_two_tool_calls_pause_for_approval(monkeypatch, orch):
+def test_approval_calls_are_queued_until_each_action_is_reviewed(monkeypatch, orch):
     install_fake(monkeypatch, [[final({
         0: call(1, "read_file", {"filepath": "a.txt"}),
         1: call(2, "run_command", {"command": "pytest"}),
@@ -72,6 +72,7 @@ def test_two_tool_calls_pause_for_approval(monkeypatch, orch):
     assert paused["awaiting_confirmation"] is True
     assert paused["tool_call_id"] == "call_2"
     assert paused["command"] == "pytest"
+    assert paused["pending_actions"] == []
 
     mess = paused["mess"]
     assert [m["role"] for m in mess] == ["system", "user", "assistant", "tool"]
@@ -98,7 +99,7 @@ def test_history_is_valid_after_denied_command(monkeypatch, orch):
     assert len([m for m in mess if m["role"] == "assistant"]) == 1
 
 
-def test_second_command_in_same_turn_is_answered_immediately(monkeypatch, orch):
+def test_second_command_in_same_turn_waits_for_its_own_approval(monkeypatch, orch):
     install_fake(monkeypatch, [[final({
         0: call(1, "run_command", {"command": "pytest"}),
         1: call(2, "run_command", {"command": "python --version"}),
@@ -107,7 +108,33 @@ def test_second_command_in_same_turn_is_answered_immediately(monkeypatch, orch):
     paused = list(orch.run("do it"))[-1]
 
     assert paused["tool_call_id"] == "call_1"
-    assert "Only one command" in tool_replies(paused["mess"])["call_2"]
+    assert paused["pending_actions"][0]["tool_call_id"] == "call_2"
+    assert paused["pending_actions"][0]["command"] == "python --version"
+    assert "call_2" not in tool_replies(paused["mess"])
+
+
+def test_approved_action_emits_the_next_approval_before_resuming_the_model(monkeypatch, orch):
+    seen = install_fake(monkeypatch, [
+        [final({
+            0: call(1, "run_command", {"command": "pytest"}),
+            1: call(2, "delete_file", {"filepath": "a.txt"}),
+        })],
+        ["done", final()],
+    ])
+    ran = []
+    monkeypatch.setattr(orch.tools, "run_command", lambda command: ran.append(command) or "exit code: 0")
+
+    first = list(orch.run("do it"))[-1]
+    second = list(orch.continue_run(
+        first["mess"], True, first["command"], first["tool_call_id"], it=first["it"],
+        pending_actions=first["pending_actions"],
+    ))[-1]
+
+    assert second["kind"] == "delete_file"
+    assert second["tool_call_id"] == "call_2"
+    assert ran == ["pytest"]
+    assert "call_1" in tool_replies(second["mess"])
+    assert len(seen) == 1
 
 
 def test_invalid_json_arguments_get_a_tool_reply(monkeypatch, orch):
@@ -191,6 +218,25 @@ def test_approved_command_runs_and_gets_a_tool_reply(monkeypatch, orch):
     assert "done" in more
     assert tool_replies(mess)["call_1"] == "stdout:\nok"
     assert_valid_history(mess)
+
+
+def test_server_start_is_blocked_without_approval_or_retry(monkeypatch, orch):
+    seen = install_fake(monkeypatch, [[final({
+        0: call(1, "run_command", {
+            "command": "node -r ./backend/tracing.cjs backend/server.cjs"
+        })
+    })]])
+    ran = []
+    monkeypatch.setattr(orch.tools, "run_command", lambda command: ran.append(command))
+
+    items = list(orch.run("run the backend server"))
+
+    assert len(seen) == 1
+    assert not any(isinstance(item, dict) and item.get("awaiting_confirmation") for item in items)
+    assert not ran
+    assert any("Run the command in your own terminal" in item for item in items if isinstance(item, str))
+    assert "disposable sandbox" in tool_replies(seen[0])["call_1"]
+    assert_valid_history(seen[0])
 
 
 def test_max_iterations_stops_the_loop(monkeypatch, orch):
@@ -305,7 +351,7 @@ def test_delete_without_filepath_gets_a_tool_reply(monkeypatch, orch):
     assert_valid_history(seen[-1])
 
 
-def test_only_one_approval_action_per_turn(monkeypatch, orch):
+def test_multiple_approval_actions_are_preserved(monkeypatch, orch):
     install_fake(monkeypatch, [[final({
         0: call(1, "run_command", {"command": "pytest"}),
         1: call(2, "delete_file", {"filepath": "a.txt"}),
@@ -315,4 +361,19 @@ def test_only_one_approval_action_per_turn(monkeypatch, orch):
 
     assert paused["tool_call_id"] == "call_1"
     assert paused["kind"] == "run_command"
-    assert "Only one command or deletion" in tool_replies(paused["mess"])["call_2"]
+    assert paused["pending_actions"][0]["tool_call_id"] == "call_2"
+
+
+def test_streamed_tool_turn_text_is_not_shown_as_a_final_answer(monkeypatch, orch):
+    install_fake(monkeypatch, [
+        ["I finished successfully.", final({0: call(1, "delete_file", {"filepath": "a.txt"})})],
+        ["The file was deleted.", final()],
+    ])
+
+    first = list(orch.run("do it"))
+    assert first == [first[-1]]
+    assert isinstance(first[-1], dict)
+
+    completed = list(orch.continue_run(first[-1]["mess"], True, first[-1]["command"],
+                                       first[-1]["tool_call_id"], it=first[-1]["it"]))
+    assert completed == ["The file was deleted."]

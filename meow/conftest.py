@@ -14,6 +14,17 @@ def no_audit_log(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_embeddings(monkeypatch, tmp_path):
+    """Tests must never call an embedding endpoint or write into the real vector cache. The tests that
+    check meaning search turn it on themselves and give it a fake embedder."""
+    for name in ("MEOW_EMBEDDINGS", "MEOW_EMBED_MODEL", "MEOW_EMBED_BASE_URL", "MEOW_EMBED_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("MEOW_INDEX_DIR", str(tmp_path / "meow-index"))
+    import embeddings
+    embeddings.reset_state()
+
+
+@pytest.fixture(autouse=True)
 def no_call_retries(monkeypatch):
     """Tests that simulate a 429 must reach the case-level retry, not sleep inside the per-call one."""
     from evals import runner

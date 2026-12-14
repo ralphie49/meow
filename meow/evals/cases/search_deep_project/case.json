@@ -1,0 +1,5 @@
+{
+  "id": "search_deep_project",
+  "description": "Find a function by a vague description in a larger nested project full of look-alikes (fixed-delay loops, growth formulas), then edit only that file",
+  "task": "Somewhere in this project there is a function that calls something again after it fails, waiting twice as long before each new attempt, and gives up after a fixed number of attempts. Find it and add a short docstring to it. Do not change any other file."
+}

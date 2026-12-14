@@ -2,7 +2,9 @@ import json
 
 import pytest
 
-from orchestrator import Orchestrator, VERIFY_GATE, MAX_VERIFY_GATES, _ran_tests
+from orchestrator import (
+    Orchestrator, VERIFY_GATE, MAX_VERIFY_GATES, TEST_CLAIM_GATE, _ran_tests,
+)
 
 BASE = [{"role": "system", "content": "s"}, {"role": "user", "content": "go"}]
 PASS = "stdout:\n6 passed\nstderr:\n\nexit code: 0"
@@ -92,6 +94,47 @@ def test_no_gate_when_last_run_failed_and_nothing_changed(monkeypatch, orch):
     list(orch._continue_loop(mess))
 
     assert len(seen) == 1 and not gates(mess)
+
+
+def test_unverified_pass_claim_is_held_back_until_corrected(monkeypatch, orch):
+    mess = BASE + run_tests(1, FAIL)
+    seen = install_fake(monkeypatch, [
+        ["The tests passed.", final(content="The tests passed.")],
+        ["The latest test command failed; tests did not pass.",
+         final(content="The latest test command failed; tests did not pass.")],
+    ])
+
+    items = list(orch._continue_loop(mess))
+
+    assert len(seen) == 2
+    assert any(m.get("content") == TEST_CLAIM_GATE for m in mess)
+    assert items == ["The latest test command failed; tests did not pass."]
+
+
+def test_repeated_false_pass_claim_is_replaced_with_a_truthful_notice(monkeypatch, orch):
+    mess = BASE + run_tests(1, FAIL)
+    seen = install_fake(monkeypatch, [
+        [final(content="The tests passed.")],
+        [final(content="All tests are green.")],
+    ])
+
+    items = list(orch._continue_loop(mess))
+
+    assert len(seen) == 2
+    assert len(items) == 1
+    assert "latest recorded test command did not exit successfully" in items[0]
+
+
+def test_pass_claim_without_a_test_run_is_held_back(monkeypatch, orch):
+    seen = install_fake(monkeypatch, [
+        ["All tests passed.", final(content="All tests passed.")],
+        ["I did not run the tests.", final(content="I did not run the tests.")],
+    ])
+
+    items = list(orch._continue_loop(BASE.copy()))
+
+    assert len(seen) == 2
+    assert items == ["I did not run the tests."]
 
 
 def test_failed_edit_does_not_count_as_a_change(monkeypatch, orch):
