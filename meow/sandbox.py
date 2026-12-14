@@ -3,8 +3,11 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
+from contextvars import ContextVar
 from pathlib import Path
+from pathlib import PureWindowsPath
 
 import config
 import toolchains
@@ -13,6 +16,19 @@ from guardrails import SENSITIVE_DIRS, check_path
 
 class SandboxError(Exception):
     pass
+
+
+eval_deadline = ContextVar("meow_sandbox_eval_deadline", default=None)
+
+
+def _bounded_timeout(timeout):
+    deadline = eval_deadline.get()
+    if deadline is None:
+        return timeout
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise subprocess.TimeoutExpired("eval deadline", 0)
+    return min(timeout, remaining) if timeout is not None else remaining
 
 
 # The languages themselves (images, volumes, environment, network rules) are described in toolchains.py.
@@ -62,6 +78,7 @@ def needs_network(parts):
 
 
 def _docker(docker, args, timeout=120, input=None):
+    timeout = _bounded_timeout(timeout)
     kwargs = {"capture_output": True, "encoding": "utf-8", "errors": "replace", "timeout": timeout}
     if input is None:
         kwargs["stdin"] = subprocess.DEVNULL
@@ -144,11 +161,39 @@ def protected_mounts(workspace):
     paths = protected_paths(workspace)
     if not paths:
         return []
+    if config.WORKSPACE_HOST_PATH:
+        args = []
+        for rel, is_dir in paths:
+            target = f"/workspace/{rel}"
+            if is_dir:
+                args += ["--mount", f"type=volume,source=meow-empty-protected,target={target},readonly"]
+            else:
+                args += ["--mount", f"type=bind,source=/dev/null,target={target},readonly"]
+        return args
     empty_file, empty_dir = _empty_stand_ins()
     args = []
     for rel, is_dir in paths:
         args += ["-v", f"{empty_dir if is_dir else empty_file}:/workspace/{rel}:ro"]
     return args
+
+
+def _docker_workspace_path(workspace):
+    host_root = config.WORKSPACE_HOST_PATH
+    workspace_root = config.WORKSPACE_ROOT
+    if not host_root or not workspace_root:
+        return str(workspace)
+    relative = Path(workspace).resolve().relative_to(workspace_root.resolve())
+    windows_root = PureWindowsPath(host_root)
+    if windows_root.drive:
+        parts = windows_root.parts[1:]
+        source = f"/run/desktop/mnt/host/{windows_root.drive[0].lower()}"
+        if parts:
+            source += "/" + "/".join(parts)
+    else:
+        source = str(Path(host_root).resolve())
+    if relative.parts:
+        source = source.rstrip("/") + "/" + "/".join(relative.parts)
+    return source
 
 
 def build_command(workspace, parts, name, toolchain, image, network):
@@ -165,7 +210,7 @@ def build_command(workspace, parts, name, toolchain, image, network):
         "--security-opt", "no-new-privileges",
         "--read-only",
         "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=1g",
-        "-v", f"{workspace}:/workspace",
+        "-v", f"{_docker_workspace_path(workspace)}:/workspace",
         "-w", "/workspace",
     ]
     command += protected_mounts(workspace)
@@ -188,8 +233,11 @@ def run_in_container(workspace, parts, timeout=None):
     for volume, _, prepare in volumes_for(toolchain, workspace):
         if prepare:
             ensure_volume(docker, volume, image)
+    if config.WORKSPACE_HOST_PATH and any(is_dir for _, is_dir in protected_paths(workspace)):
+        ensure_volume(docker, "meow-empty-protected", image)
     if timeout is None:
         timeout = 600 if network else 180
+    timeout = _bounded_timeout(timeout)
     name = f"meow-{uuid.uuid4().hex[:12]}"
     command = build_command(workspace, parts, name, toolchain, image, network)
     command[0] = docker

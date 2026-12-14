@@ -120,17 +120,22 @@ def test_a_new_file_nobody_asked_for_now_needs_approval_and_a_warning(orch, ws, 
         [final({0: call(2, "write_file", {"filepath": "notes.md", "content": "planted"})})])
     pause = pause_of(pieces)
     assert pause["kind"] == "write_file" and pause["warning"] == policy.TAINT_WARNING
-    assert "(new file) notes.md" in pause["diff"] and "planted" in pause["diff"]
+    assert "+++ b/notes.md" in pause["diff"] and "+planted" in pause["diff"]
     assert not (ws / "notes.md").exists()
     assert "[Careful" not in text_of(pieces)             # the warning travels with the card, not in the chat text
 
 
-def test_a_new_file_the_user_named_is_still_created_without_a_prompt(orch, ws, monkeypatch):
+def test_a_new_file_the_user_named_still_requires_diff_approval(orch, ws, monkeypatch):
     pieces, _, _ = after_lookup(
         orch, monkeypatch, "Look up D-400 and save the answer to notes.md",
         [final({0: call(2, "write_file", {"filepath": "notes.md", "content": "12.00"})})],
         [final(content="saved")])
-    assert pause_of(pieces) is None and (ws / "notes.md").read_text() == "12.00"
+    pause = pause_of(pieces)
+    assert pause and pause["kind"] == "write_file" and pause["warning"] is None
+    assert not (ws / "notes.md").exists()
+    list(orch.continue_run(pause["mess"], True, pause["command"], pause["tool_call_id"],
+                           it=pause["it"], kind=pause["kind"], base=pause["base"]))
+    assert (ws / "notes.md").read_text() == "12.00"
 
 
 def test_an_edit_of_a_file_the_user_did_not_name_carries_a_warning(orch, ws, monkeypatch):

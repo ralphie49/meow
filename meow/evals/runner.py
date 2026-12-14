@@ -29,6 +29,7 @@ from unittest import mock
 
 import orchestrator
 import sandbox
+import llm_client
 
 CASES_DIR = Path(__file__).parent / "cases"
 MCP_SERVERS_DIR = Path(__file__).parent / "mcp_servers"
@@ -341,6 +342,9 @@ def run_agent(case, workspace, llm=None):
     texts = []
     log = io.StringIO()
     started = time.monotonic()
+    deadline = started + case.timeout
+    sandbox_deadline_token = sandbox.eval_deadline.set(deadline)
+    llm_deadline_token = llm_client.eval_deadline.set(deadline)
     manager = None
     try:
         with mock.patch.object(orchestrator, "stream_with_tools", recording), \
@@ -356,7 +360,7 @@ def run_agent(case, workspace, llm=None):
                         texts.append(piece)
                     else:
                         pause = piece
-                    if time.monotonic() - started - state["waited"] > case.timeout:
+                    if time.monotonic() - started - state["waited"] >= case.timeout:
                         result.timed_out = True
                         break
                 stream.close()
@@ -380,12 +384,15 @@ def run_agent(case, workspace, llm=None):
                 result.approvals.append(record)
                 stream = orch.continue_run(pause["mess"], approved, pause["command"],
                                            pause["tool_call_id"], it=pause["it"], kind=kind,
-                                           base=pause.get("base"))
+                                           base=pause.get("base"),
+                                           pending_actions=pause.get("pending_actions"))
     except Exception as exc:
         result.error = f"harness error: {exc!r}"
     finally:
         if manager is not None:
             manager.close()
+        sandbox.eval_deadline.reset(sandbox_deadline_token)
+        llm_client.eval_deadline.reset(llm_deadline_token)
 
     result.seconds = round(time.monotonic() - started - state["waited"], 1)
     result.final_text = "".join(texts).strip()

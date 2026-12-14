@@ -91,3 +91,66 @@ def test_tool_call_with_no_arguments_has_empty_string(monkeypatch):
     ])
 
     assert final["tool_calls"][0]["arguments"] == ""
+
+
+def test_non_tool_response_cache_is_opt_in_and_ttl_bounded(monkeypatch):
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="answer"))],
+            usage=SimpleNamespace(prompt_tokens=5, completion_tokens=2),
+        )
+
+    fake_client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    monkeypatch.setattr(llm_client, "client", fake_client)
+    llm_client._response_cache.clear()
+    history = [{"role": "user", "content": "question"}]
+
+    assert llm_client.get_response(history, cache=True) == "answer"
+    assert llm_client.get_response(history, cache=True) == "answer"
+    assert len(calls) == 1
+
+    assert llm_client.get_response(history) == "answer"
+    assert len(calls) == 2
+
+
+def test_request_budget_callback_caps_streamed_output(monkeypatch):
+    seen = {}
+
+    def create(**kwargs):
+        seen.update(kwargs)
+        return iter([chunk(finish="stop")])
+
+    monkeypatch.setattr(
+        llm_client,
+        "client",
+        SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))),
+    )
+    monkeypatch.setattr(llm_client, "request_budget_callback", lambda session, history: 123)
+
+    list(llm_client.stream_with_tools([{"role": "user", "content": "hi"}]))
+
+    assert seen["max_tokens"] == 123
+
+
+def test_eval_deadline_is_passed_to_model_request(monkeypatch):
+    seen = {}
+
+    def create(**kwargs):
+        seen.update(kwargs)
+        return iter([chunk(finish="stop")])
+
+    monkeypatch.setattr(
+        llm_client,
+        "client",
+        SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create))),
+    )
+    token = llm_client.eval_deadline.set(llm_client.time.monotonic() + 5)
+    try:
+        list(llm_client.stream_with_tools([{"role": "user", "content": "hi"}]))
+    finally:
+        llm_client.eval_deadline.reset(token)
+
+    assert 0 < seen["timeout"] <= 5

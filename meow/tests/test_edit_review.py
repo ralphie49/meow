@@ -159,7 +159,7 @@ def test_edit_missing_an_argument_gets_a_tool_reply(monkeypatch, orch):
     assert "Missing argument" in tool_replies(seen[-1])["call_1"]
 
 
-def test_second_edit_in_the_same_turn_is_deferred(monkeypatch, orch):
+def test_second_edit_in_the_same_turn_is_queued_for_approval(monkeypatch, orch):
     install_fake(monkeypatch, [[final({
         0: call(1, "edit_file", edit_args()),
         1: call(2, "edit_file", edit_args(old="world", new="there")),
@@ -168,10 +168,11 @@ def test_second_edit_in_the_same_turn_is_deferred(monkeypatch, orch):
     paused = list(orch.run("do it"))[-1]
 
     assert paused["tool_call_id"] == "call_1"
-    assert "Only one edit per turn" in tool_replies(paused["mess"])["call_2"]
+    assert paused["pending_actions"][0]["tool_call_id"] == "call_2"
+    assert paused["pending_actions"][0]["kind"] == "edit_file"
 
 
-# ---- write_file: overwriting needs approval, creating does not ----
+# ---- every write_file needs approval and shows a diff ----
 
 def test_overwrite_pauses_with_a_diff(monkeypatch, orch, tmp_path):
     install_fake(monkeypatch, [[final({0: call(1, "write_file", {"filepath": "a.txt", "content": "new\n"})})]])
@@ -196,7 +197,7 @@ def test_approved_overwrite_is_applied(monkeypatch, orch, tmp_path):
     assert (tmp_path / "a.txt").read_text() == "new\n"
 
 
-def test_creating_a_new_file_needs_no_approval(monkeypatch, orch, tmp_path):
+def test_creating_a_new_file_shows_additions_and_waits_for_approval(monkeypatch, orch, tmp_path):
     install_fake(monkeypatch, [
         [final({0: call(1, "write_file", {"filepath": "b.txt", "content": "fresh\n"})})],
         ["done", final()],
@@ -204,8 +205,28 @@ def test_creating_a_new_file_needs_no_approval(monkeypatch, orch, tmp_path):
 
     items = list(orch.run("do it"))
 
-    assert not any(isinstance(x, dict) for x in items)
+    paused = items[-1]
+    assert paused["kind"] == "write_file"
+    assert "+++ b/b.txt" in paused["diff"]
+    assert "+fresh" in paused["diff"]
+    assert not (tmp_path / "b.txt").exists()
+    list(orch.continue_run(paused["mess"], True, paused["command"], paused["tool_call_id"],
+                           it=paused["it"], kind=paused["kind"], base=paused["base"]))
     assert (tmp_path / "b.txt").read_text() == "fresh\n"
+
+
+def test_new_file_approval_is_rejected_if_the_path_appears_after_review(monkeypatch, orch, tmp_path):
+    install_fake(monkeypatch, [
+        [final({0: call(1, "write_file", {"filepath": "b.txt", "content": "fresh\n"})})],
+        ["done", final()],
+    ])
+    paused = list(orch.run("do it"))[-1]
+    (tmp_path / "b.txt").write_text("created by another process\n")
+
+    list(orch.continue_run(paused["mess"], True, paused["command"], paused["tool_call_id"],
+                           it=paused["it"], kind=paused["kind"], base=paused["base"]))
+
+    assert (tmp_path / "b.txt").read_text() == "created by another process\n"
 
 
 def test_overwrite_with_a_secret_is_refused_without_asking(monkeypatch, orch):

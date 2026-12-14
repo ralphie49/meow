@@ -365,25 +365,36 @@ def test_external_tool_without_a_manager_gets_a_reply(tmp_path, monkeypatch):
     assert "Unknown tool" in reply["content"]
 
 
-def test_only_one_pending_call_per_turn(orch, fake, monkeypatch):
-    install_fake(monkeypatch, [[final({
-        0: call(1, "mcp__s__lookup", {"q": "a"}),
-        1: call(2, "mcp__s__lookup", {"q": "b"}),
-    })]])
-    pause = list(orch.run("x"))[-1]
-    assert pause["tool_call_id"] == "call_1"
-    assert "Only one" in tool_replies(pause["mess"])["call_2"]
-    assert_valid_history(pause["mess"] + [{"role": "tool", "tool_call_id": "call_1", "content": "pending"}])
+def test_multiple_pending_calls_are_queued(orch, fake, monkeypatch):
+    install_fake(monkeypatch, [
+        [final({
+            0: call(1, "mcp__s__lookup", {"q": "a"}),
+            1: call(2, "mcp__s__lookup", {"q": "b"}),
+        })],
+        [final(content="done")],
+    ])
+    first = list(orch.run("x"))[-1]
+    second = list(orch.continue_run(
+        first["mess"], True, first["command"], first["tool_call_id"],
+        it=first["it"], kind=first["kind"], pending_actions=first["pending_actions"],
+    ))[-1]
+    assert first["tool_call_id"] == "call_1"
+    assert second["tool_call_id"] == "call_2"
+    assert not any(isinstance(item, dict) for item in orch.continue_run(
+        second["mess"], True, second["command"], second["tool_call_id"],
+        it=second["it"], kind=second["kind"], pending_actions=second["pending_actions"],
+    ))
+    assert_valid_history(second["mess"])
 
 
-def test_external_call_and_command_share_the_one_slot(orch, fake, monkeypatch):
+def test_external_call_and_command_are_both_queued(orch, fake, monkeypatch):
     install_fake(monkeypatch, [[final({
         0: call(1, "mcp__s__lookup", {"q": "a"}),
         1: call(2, "run_command", {"command": "pytest"}),
     })]])
     pause = list(orch.run("x"))[-1]
     assert pause["kind"] == "mcp_call"
-    assert "Only one" in tool_replies(pause["mess"])["call_2"]
+    assert pause["pending_actions"][0]["kind"] == "run_command"
 
 
 def test_pending_external_call_is_kept_by_the_server(monkeypatch, orch, fake):
@@ -393,7 +404,7 @@ def test_pending_external_call_is_kept_by_the_server(monkeypatch, orch, fake):
     lines = [json.loads(x) for x in main.stream_with_confirmation_marker(orch.run("x"), "ws")]
     event = next(e for e in lines if e["type"] == "confirmation")
     assert event["kind"] == "mcp_call"
-    stored = main.pending_confirmations.pop(event["confirmation_id"])
+    stored = main.sessions.consume_confirmation(event["confirmation_id"])
     assert stored["kind"] == "mcp_call"
     assert stored["tool_call_id"] == "call_1"
 
@@ -436,3 +447,20 @@ def test_a_server_that_never_answers_gives_a_clear_error():
         assert "no answer within 2 seconds" in m.errors["hung"]
     finally:
         m.close()
+
+
+def test_sandboxed_connection_closed_error_mentions_docker(monkeypatch):
+    m = McpManager({"sandboxed": {
+        "command": "docker", "args": [], "env": {}, "cwd": None, "tools": None,
+        "sandbox": {"image": "example:latest", "network": False},
+    }}, connect_timeout=1)
+
+    async def fail(*args, **kwargs):
+        raise RuntimeError("Connection closed")
+
+    monkeypatch.setattr(m, "_connect", fail)
+    m.start()
+    m._thread.join(2)
+
+    assert "Docker Desktop" in m.errors["sandboxed"]
+    m.close()

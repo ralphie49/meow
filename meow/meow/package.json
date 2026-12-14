@@ -1,6 +1,5 @@
 {
   "name": "meow",
-  "icon": "icon.png",
   "publisher": "ralphie49",
   "displayName": "meow",
   "description": "AI coding assistant",
@@ -61,6 +60,14 @@
       {
         "command": "meow.complete",
         "title": "Meow: Complete this code"
+      },
+      {
+        "command": "meow.newSession",
+        "title": "Meow: New chat session"
+      },
+      {
+        "command": "meow.switchSession",
+        "title": "Meow: Switch chat session"
       }
     ],
     "menus": {
@@ -94,7 +101,8 @@
     "@types/vscode": "^1.136.0",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.0.0",
-    "eslint": "^10.5.0"
+    "eslint": "^10.5.0",
+    "globals": "^17.15.0"
   },
   "overrides": {
     "diff": "^8.0.4",

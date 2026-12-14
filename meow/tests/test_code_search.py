@@ -80,6 +80,19 @@ def test_file_names_count_as_words():
     assert code_search.rank(docs, "pricing").splitlines()[0] == "shop/quantity_pricing.py"
 
 
+def test_combined_python_import_search_finds_all_imported_symbols():
+    docs = [
+        ("shop.py", "from utils import clamp, slugify\n"),
+        ("utils.py", "def clamp(x): pass\ndef slugify(x): pass\n"),
+        ("unrelated.py", "def slugify(x): pass\n"),
+    ]
+
+    result = code_search.rank(docs, "from utils import slugify")
+
+    assert result.splitlines()[0] == "shop.py"
+    assert "from utils import clamp, slugify" in result
+
+
 # ---- through FileTools, on the eval case's workspace ----
 
 @pytest.fixture

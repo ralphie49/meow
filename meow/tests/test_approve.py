@@ -75,11 +75,9 @@ def ask_to_delete(monkeypatch, ws, filepath="a.txt"):
 # ---- fixtures ----
 
 @pytest.fixture(autouse=True)
-def clean_state(monkeypatch):
+def clean_state(monkeypatch, tmp_path):
     monkeypatch.setattr(main.config, "WORKSPACE_ROOT", None)
-    main.pending_confirmations.clear()
-    yield
-    main.pending_confirmations.clear()
+    monkeypatch.setattr(main, "sessions", main.SessionStore(tmp_path / "sessions.sqlite3"))
 
 
 @pytest.fixture
@@ -105,7 +103,7 @@ def test_delete_request_pauses_and_is_stored_server_side(monkeypatch, ws):
 
     assert event["kind"] == "delete_file"
     assert event["command"] == "a.txt"
-    stored = main.pending_confirmations[event["confirmation_id"]]
+    stored = main.sessions.consume_confirmation(event["confirmation_id"])
     assert stored["command"] == "a.txt"
     assert stored["kind"] == "delete_file"
     assert stored["workspace"] == str(ws.resolve())
@@ -156,12 +154,45 @@ def test_confirmation_can_only_be_used_once(monkeypatch, ws):
 def test_expired_confirmation_returns_404_and_does_nothing(monkeypatch, ws):
     _, event = ask_to_delete(monkeypatch, ws)
     cid = event["confirmation_id"]
-    main.pending_confirmations[cid]["created"] -= main.CONFIRMATION_TTL_SECONDS + 1
+    now = main.time.time()
+    monkeypatch.setattr(main.time, "time", lambda: now + main.CONFIRMATION_TTL_SECONDS + 1)
 
     response = approve(cid, True)
 
     assert response.status_code == 404
     assert (ws / "a.txt").exists()
+
+
+def test_confirmation_survives_recreating_the_store(monkeypatch, ws):
+    _, event = ask_to_delete(monkeypatch, ws)
+    db_path = main.sessions.path
+    monkeypatch.setattr(main, "sessions", main.SessionStore(db_path))
+
+    response = approve(event["confirmation_id"], True)
+
+    assert response.status_code == 200
+    assert not (ws / "a.txt").exists()
+
+
+def test_multiple_approvals_resume_sequentially_through_the_api(monkeypatch, ws):
+    seen = install_fake(monkeypatch, [
+        [final({
+            0: call(1, "delete_file", {"filepath": "a.txt"}),
+            1: call(2, "delete_file", {"filepath": "b.txt"}),
+        })],
+        ["done", final()],
+    ])
+    first = confirmation_of(run_agent(ws))
+
+    approved_first = approve(first["confirmation_id"], True)
+    second = confirmation_of(approved_first)
+
+    assert not (ws / "a.txt").exists()
+    assert (ws / "b.txt").exists()
+    approved_second = approve(second["confirmation_id"], True)
+    assert "done" in tokens(approved_second)
+    assert not (ws / "b.txt").exists()
+    assert tool_replies(seen[-1])["call_2"] == "Deleted b.txt"
 
 
 def test_client_cannot_swap_the_approved_target(monkeypatch, ws):

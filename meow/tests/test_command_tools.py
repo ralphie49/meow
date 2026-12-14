@@ -1,6 +1,6 @@
 import pytest
 
-from command_tools import command_rejection_reason, is_command_allowed, split_command
+from command_tools import command_rejection_reason, is_command_allowed, is_server_start_command, split_command
 
 
 @pytest.mark.parametrize("command, expected", [
@@ -77,6 +77,32 @@ def test_rejection_reason_lists_allowed_programs():
 
 def test_rejection_reason_explains_blocked_argument():
     assert "-c" in command_rejection_reason("python -c print(1)")
+
+
+@pytest.mark.parametrize("command", [
+    "node -r ./backend/tracing.cjs backend/server.cjs",
+    "node /workspace/backend/server.cjs",
+    "npm run backend",
+    "npm start",
+    "python -m uvicorn main:app",
+    "python -m http.server 8000",
+])
+def test_long_running_server_commands_are_rejected(command):
+    assert is_server_start_command(command)
+    reason = command_rejection_reason(command)
+    assert "disposable sandbox" in reason
+    assert "Do not retry" in reason
+
+
+@pytest.mark.parametrize("command", [
+    "node tests/smoke-test.cjs",
+    "npm test",
+    "npm run build",
+    "python -m pytest",
+])
+def test_test_and_build_commands_are_not_classified_as_server_starts(command):
+    assert not is_server_start_command(command)
+    assert command_rejection_reason(command) is None
 
 
 @pytest.mark.parametrize("command", [
